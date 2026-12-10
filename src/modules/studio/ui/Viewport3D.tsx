@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   CAD_MATERIALS,
+  analyzeStructure,
   computeMeasure3D,
   getProfile2DPolygonMm,
   type CadElement3D,
@@ -109,6 +110,8 @@ interface CadMeshProps {
   element: CadElement3D;
   isSelected: boolean;
   renderMode: RenderMode;
+  stressColor?: string;
+  explodeOffsetMm: [number, number, number];
   gizmoMode: 'translate' | 'scale' | 'rotate' | null;
   snapMm: number;
   measureMode: boolean;
@@ -131,6 +134,8 @@ const CadMesh: React.FC<CadMeshProps> = ({
   element,
   isSelected,
   renderMode,
+  stressColor,
+  explodeOffsetMm,
   gizmoMode,
   snapMm,
   measureMode,
@@ -153,9 +158,9 @@ const CadMesh: React.FC<CadMeshProps> = ({
   }, [extrudedGeometry]);
 
   const pos: [number, number, number] = [
-    element.positionMm[0] * MM_TO_M,
-    element.positionMm[1] * MM_TO_M,
-    element.positionMm[2] * MM_TO_M,
+    (element.positionMm[0] + explodeOffsetMm[0]) * MM_TO_M,
+    (element.positionMm[1] + explodeOffsetMm[1]) * MM_TO_M,
+    (element.positionMm[2] + explodeOffsetMm[2]) * MM_TO_M,
   ];
   const size: [number, number, number] = [
     element.sizeMm[0] * MM_TO_M,
@@ -164,16 +169,19 @@ const CadMesh: React.FC<CadMeshProps> = ({
   ];
 
   const isClay = renderMode === 'clay';
+  const isStress = renderMode === 'stress';
   const isXray = renderMode === 'xray';
   const isWireframe = renderMode === 'wireframe';
 
-  const baseColor = isSelected
-    ? '#145254'
-    : isClay
-      ? '#F8FAFC'
-      : isXray
-        ? '#0F3D3E'
-        : mat.colorHex;
+  const baseColor = isStress
+    ? (stressColor ?? '#10B981')
+    : isSelected
+      ? '#145254'
+      : isClay
+        ? '#F8FAFC'
+        : isXray
+          ? '#0F3D3E'
+          : mat.colorHex;
 
   const edgeColor = isSelected
     ? '#0F3D3E'
@@ -298,9 +306,13 @@ const CadMesh: React.FC<CadMeshProps> = ({
 
 interface Viewport3DProps {
   canvasContainerRef?: React.RefObject<HTMLDivElement | null>;
+  sceneGroupRef?: React.RefObject<THREE.Group | null>;
 }
 
-export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) => {
+export const Viewport3D: React.FC<Viewport3DProps> = ({
+  canvasContainerRef,
+  sceneGroupRef,
+}) => {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
@@ -327,12 +339,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
     sunHour,
     sectionCutEnabled,
     sectionCutHeightMm,
+    explodeFactor,
+    cinemaMode,
+    setExplodeFactor,
+    toggleCinemaMode,
     addMeasurePoint,
     clearMeasure,
     setDrawStartPoint,
     addDrawnBeam,
     transformElement,
   } = useStudioStore();
+
+  const structuralReport = useMemo(() => {
+    if (renderMode !== 'stress') return null;
+    return analyzeStructure(
+      [...parametricElements, ...customElements].filter(
+        (el) => el.visible && !hiddenLayers[el.layer],
+      ),
+    );
+  }, [renderMode, parametricElements, customElements, hiddenLayers]);
 
   const clippingPlanes = useMemo(() => {
     if (!sectionCutEnabled) return [];
@@ -355,6 +380,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
       ),
     [parametricElements, customElements, hiddenLayers],
   );
+
+  // Geometric center of mass for smooth radial Exploded View
+  const sceneCenterMm = useMemo<[number, number, number]>(() => {
+    if (allElements.length === 0) return [0, 1000, 0];
+    let sx = 0;
+    let sy = 0;
+    let sz = 0;
+    for (const el of allElements) {
+      sx += el.positionMm[0];
+      sy += el.positionMm[1];
+      sz += el.positionMm[2];
+    }
+    return [sx / allElements.length, sy / allElements.length, sz / allElements.length];
+  }, [allElements]);
 
   const widthM = config.widthMm * MM_TO_M;
   const heightM = config.heightMm * MM_TO_M;
@@ -469,29 +508,105 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
         )}
       </div>
 
-      {/* Top-right Render Mode Switcher (PBR / Clay SketchUp / X-Ray / WF) */}
-      <div className="absolute right-4 top-4 z-10 hidden items-center border border-slate-300/90 bg-white/95 p-0.5 shadow-xs backdrop-blur-sm sm:flex">
-        {(
-          [
-            { id: 'pbr', label: 'PBR' },
-            { id: 'clay', label: 'Clay' },
-            { id: 'xray', label: 'X-Ray' },
-            { id: 'wireframe', label: 'WF' },
-          ] as { id: RenderMode; label: string }[]
-        ).map((m) => (
+      {/* Top-right Render Mode Switcher (PBR / Clay / Stress FEA / X-Ray / WF) + Explode Slider */}
+      <div className="absolute right-4 top-4 z-10 flex flex-col items-end gap-2">
+        {cinemaMode ? (
           <button
-            key={m.id}
             type="button"
-            onClick={() => setRenderMode(m.id)}
-            className={`px-2 py-1 font-mono text-[10px] font-semibold uppercase transition-colors ${
-              renderMode === m.id
-                ? 'bg-[#0F3D3E] text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            onClick={toggleCinemaMode}
+            className="border border-[#0F3D3E] bg-[#0F3D3E] px-3 py-1.5 font-mono text-[11px] font-bold text-white shadow-md hover:bg-[#0B2F30]"
           >
-            {m.label}
+            Sair do Modo Cinema 360°
           </button>
-        ))}
+        ) : (
+          <>
+            <div className="hidden items-center border border-slate-300/90 bg-white/95 p-0.5 shadow-xs backdrop-blur-sm sm:flex">
+              {(
+                [
+                  { id: 'pbr', label: 'PBR' },
+                  { id: 'clay', label: 'Clay' },
+                  { id: 'stress', label: 'Stress' },
+                  { id: 'xray', label: 'X-Ray' },
+                  { id: 'wireframe', label: 'WF' },
+                ] as { id: RenderMode; label: string }[]
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setRenderMode(m.id)}
+                  className={`px-2 py-1 font-mono text-[10px] font-semibold uppercase transition-colors ${
+                    renderMode === m.id
+                      ? 'bg-[#0F3D3E] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Exploded View Slider (SolidWorks / Fusion 360 style) */}
+            <div className="hidden items-center gap-2 border border-slate-300/90 bg-white/95 px-2.5 py-1 shadow-xs backdrop-blur-sm sm:flex">
+              <span className="font-mono text-[10px] font-bold uppercase text-[#0F3D3E]">
+                Explodir
+              </span>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={explodeFactor}
+                onChange={(e) => setExplodeFactor(Number(e.target.value))}
+                className="w-20 accent-[#0F3D3E]"
+              />
+              <span className="w-8 text-right font-mono text-[10px] font-semibold text-slate-600">
+                {Math.round(explodeFactor * 100)}%
+              </span>
+            </div>
+
+            {/* Live Structural Stress FEA HUD */}
+            {structuralReport && (
+              <div className="w-64 border border-slate-300 bg-white/95 p-3 font-mono text-[10px] shadow-md backdrop-blur-sm">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
+                  <span className="font-bold uppercase text-[#0F3D3E]">
+                    Análise Estrutural (NBR 8800)
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 font-bold uppercase text-white ${
+                      structuralReport.overallStatus === 'safe'
+                        ? 'bg-emerald-600'
+                        : structuralReport.overallStatus === 'warning'
+                          ? 'bg-amber-500'
+                          : 'bg-red-600'
+                    }`}
+                  >
+                    {structuralReport.overallStatus === 'safe'
+                      ? 'SEGURO'
+                      : structuralReport.overallStatus === 'warning'
+                        ? 'ATENÇÃO'
+                        : 'CRÍTICO'}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 text-slate-700">
+                  <div>
+                    <span className="text-slate-400">Flecha Máx:</span>{' '}
+                    <strong>{structuralReport.maxDeflectionMm} mm</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">FS Mín:</span>{' '}
+                    <strong>{structuralReport.minSafetyFactor}×</strong>
+                  </div>
+                </div>
+                <p className="mt-1 truncate text-slate-500">
+                  Ponto crítico: {structuralReport.worstElementName}
+                </p>
+                <p className="mt-1.5 border-t border-slate-100 pt-1 text-[9px] leading-tight text-slate-400">
+                  Pré-dimensionamento Euler-Bernoulli indicativo. Obras reais exigem ART/RRT.
+                </p>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
       {/* Bottom-left SketchUp Value Control Box (VCB) + Shortcuts */}
@@ -682,25 +797,38 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
           </mesh>
         )}
 
-        {/* Render All 3D CAD Elements */}
-        <group>
-          {allElements.map((el) => (
-            <CadMesh
-              key={el.id}
-              element={el}
-              isSelected={selectedId === el.id}
-              renderMode={renderMode}
-              gizmoMode={gizmoMode}
-              snapMm={snapMm}
-              measureMode={measureMode}
-              drawMode={drawMode}
-              clippingPlanes={clippingPlanes}
-              onSelect={setSelectedId}
-              onMeasureClick={addMeasurePoint}
-              onDraggingChange={setIsDraggingGizmo}
-              onCommitTransform={transformElement}
-            />
-          ))}
+        {/* Render All 3D CAD Elements (ref exposed for native .GLB binary export) */}
+        <group ref={sceneGroupRef}>
+          {allElements.map((el) => {
+            const explodeOffsetMm: [number, number, number] =
+              explodeFactor > 0
+                ? [
+                    (el.positionMm[0] - sceneCenterMm[0]) * explodeFactor * 0.9,
+                    Math.max(0, (el.positionMm[1] - sceneCenterMm[1]) * explodeFactor * 0.9),
+                    (el.positionMm[2] - sceneCenterMm[2]) * explodeFactor * 0.9,
+                  ]
+                : [0, 0, 0];
+
+            return (
+              <CadMesh
+                key={el.id}
+                element={el}
+                isSelected={selectedId === el.id}
+                renderMode={renderMode}
+                stressColor={structuralReport?.byElementId[el.id]?.heatmapColor}
+                explodeOffsetMm={explodeOffsetMm}
+                gizmoMode={gizmoMode}
+                snapMm={snapMm}
+                measureMode={measureMode}
+                drawMode={drawMode}
+                clippingPlanes={clippingPlanes}
+                onSelect={setSelectedId}
+                onMeasureClick={addMeasurePoint}
+                onDraggingChange={setIsDraggingGizmo}
+                onCommitTransform={transformElement}
+              />
+            );
+          })}
         </group>
 
         {/* 3D Tape Measure Visual Pins & Laser Line */}
@@ -762,6 +890,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
           ref={controlsRef}
           makeDefault
           enabled={!isDraggingGizmo}
+          autoRotate={cinemaMode}
+          autoRotateSpeed={1.6}
           enableDamping
           dampingFactor={0.08}
           maxPolarAngle={Math.PI / 2 - 0.02}

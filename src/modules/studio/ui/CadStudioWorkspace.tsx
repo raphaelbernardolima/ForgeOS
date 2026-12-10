@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type * as THREE from 'three';
 import {
   Box,
   Briefcase,
   Camera,
   Columns3,
   Download,
+  Film,
+  FolderKanban,
   Grid3x3,
   LayoutGrid,
   Maximize2,
@@ -27,15 +30,19 @@ import {
   exportCutListCsv,
   exportElementsToDxf,
   exportElementsToStl,
+  exportObject3DToGlb,
   type MetalProfileType,
 } from '@/engine';
 import { useStudioStore, type CameraPreset } from '@/core/store/useStudioStore';
 import { Viewport3D } from './Viewport3D';
 import { StudioInspector } from './StudioInspector';
 import { CutOptimizerModal } from './CutOptimizerModal';
+import { SheetNestingModal } from './SheetNestingModal';
 import { TechnicalBlueprintModal } from './TechnicalBlueprintModal';
 import { ShowroomModal } from './ShowroomModal';
 import { CommandPalette } from './CommandPalette';
+import { ProjectsHubModal } from './ProjectsHubModal';
+import { ForgeQuoteModal } from './ForgeQuoteModal';
 
 const CAMERA_BUTTONS: { id: CameraPreset; label: string }[] = [
   { id: 'iso', label: 'Iso' },
@@ -57,11 +64,16 @@ function triggerDownload(content: string | Blob, filename: string, mime = 'text/
 export const CadStudioWorkspace: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const viewportContainerRef = useRef<HTMLDivElement | null>(null);
+  const sceneGroupRef = useRef<THREE.Group | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [cutOptimizerOpen, setCutOptimizerOpen] = useState(false);
+  const [sheetNestingOpen, setSheetNestingOpen] = useState(false);
   const [blueprintOpen, setBlueprintOpen] = useState(false);
   const [showroomOpen, setShowroomOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
+  const [projectsHubOpen, setProjectsHubOpen] = useState(false);
+  const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [quoteThumbnail, setQuoteThumbnail] = useState<string | undefined>(undefined);
 
   const {
     config,
@@ -79,6 +91,7 @@ export const CadStudioWorkspace: React.FC = () => {
     sunHour,
     sectionCutEnabled,
     sectionCutHeightMm,
+    cinemaMode,
     past,
     future,
     setTool,
@@ -88,6 +101,7 @@ export const CadStudioWorkspace: React.FC = () => {
     setSunHour,
     toggleSectionCut,
     setSectionCutHeightMm,
+    toggleCinemaMode,
     runCopilotPrompt,
     setCameraPreset,
     setSnapMm,
@@ -188,6 +202,30 @@ export const CadStudioWorkspace: React.FC = () => {
     flashBanner('Malha 3D exportada (.stl em mm)');
   };
 
+  const captureThumbnail = (): string | undefined => {
+    const canvas = viewportContainerRef.current?.querySelector('canvas');
+    if (!canvas) return undefined;
+    try {
+      return canvas.toDataURL('image/png');
+    } catch {
+      return undefined;
+    }
+  };
+
+  const handleExportGlb = async () => {
+    if (!sceneGroupRef.current) return;
+    try {
+      const blob = await exportObject3DToGlb(sceneGroupRef.current);
+      triggerDownload(
+        blob,
+        `forgeos-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.glb`,
+      );
+      flashBanner('Modelo 3D binário exportado (.glb para AR/Blender)');
+    } catch {
+      flashBanner('Não foi possível exportar o .GLB');
+    }
+  };
+
   const handleExportDxf = () => {
     const dxf = exportElementsToDxf(getVisibleElements());
     triggerDownload(
@@ -233,7 +271,8 @@ export const CadStudioWorkspace: React.FC = () => {
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#F8FAFC] text-slate-900">
-      {/* Top ForgeFlow Architectural Header */}
+      {/* Top ForgeFlow Architectural Header (hidden in Cinema 360° Mode) */}
+      {!cinemaMode && (
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
         <div className="flex items-center gap-3.5">
           {/* Brand Mark */}
@@ -249,7 +288,7 @@ export const CadStudioWorkspace: React.FC = () => {
             </span>
           </div>
 
-          {/* Showroom & Forge Copilot (Ctrl+K) */}
+          {/* Showroom, Projects Hub & Forge Copilot (Ctrl+K) */}
           <button
             type="button"
             onClick={() => setShowroomOpen(true)}
@@ -257,6 +296,16 @@ export const CadStudioWorkspace: React.FC = () => {
           >
             <LayoutGrid className="h-3.5 w-3.5 text-[#0F3D3E]" />
             <span className="hidden sm:inline">Showroom</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setProjectsHubOpen(true)}
+            title="Meus Projetos Salvos (IndexedDB)"
+            className="flex items-center gap-1.5 border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+          >
+            <FolderKanban className="h-3.5 w-3.5 text-[#0F3D3E]" />
+            <span className="hidden md:inline">Projetos</span>
           </button>
 
           <button
@@ -409,6 +458,16 @@ export const CadStudioWorkspace: React.FC = () => {
 
           <button
             type="button"
+            onClick={toggleCinemaMode}
+            title="Modo Cinema Turntable 360° (Apresentação sem UI)"
+            className="hidden items-center gap-1.5 border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E] lg:flex"
+          >
+            <Film className="h-3.5 w-3.5" />
+            360°
+          </button>
+
+          <button
+            type="button"
             onClick={handleSnapshotPng}
             title="Capturar Render PNG da Viewport 3D"
             className="hidden items-center gap-1.5 border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 md:flex"
@@ -454,10 +513,12 @@ export const CadStudioWorkspace: React.FC = () => {
           </button>
         </div>
       </header>
+      )}
 
       {/* Main Studio Body: Left SketchUp Dock + 3D Viewport + Right ForgeFlow Inspector */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Left SketchUp-Style Tool Dock */}
+        {/* Left SketchUp-Style Tool Dock (hidden in Cinema Mode) */}
+        {!cinemaMode && (
         <nav
           aria-label="Ferramentas CAD"
           className="flex shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-1.5 lg:w-14 lg:flex-col lg:justify-start lg:overflow-x-visible lg:border-b-0 lg:border-r lg:py-3"
@@ -616,7 +677,7 @@ export const CadStudioWorkspace: React.FC = () => {
             type="button"
             onClick={() => {
               resetScene();
-              flashBanner('Cena restaurada para o padrão G-750');
+              flashBanner('Cena restaurada para o padrão');
             }}
             title="Resetar Cena"
             className="flex h-9 w-9 items-center justify-center border border-transparent text-slate-500 transition-colors hover:border-slate-200 hover:bg-slate-50 hover:text-red-600 lg:mt-auto"
@@ -624,27 +685,45 @@ export const CadStudioWorkspace: React.FC = () => {
             <RotateCcw className="h-4 w-4" />
           </button>
         </nav>
+        )}
 
         {/* Center 3D CAD Viewport */}
         <main className="relative min-h-[380px] flex-1">
-          <Viewport3D canvasContainerRef={viewportContainerRef} />
+          <Viewport3D
+            canvasContainerRef={viewportContainerRef}
+            sceneGroupRef={sceneGroupRef}
+          />
         </main>
 
-        {/* Right ForgeFlow Inspector */}
+        {/* Right ForgeFlow Inspector (hidden in Cinema Mode) */}
+        {!cinemaMode && (
         <StudioInspector
           onExportStl={handleExportStl}
+          onExportGlb={() => void handleExportGlb()}
           onExportDxf={handleExportDxf}
           onExportCsv={handleExportCsv}
           onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
+          onOpenSheetNesting={() => setSheetNestingOpen(true)}
           onOpenBlueprint={() => setBlueprintOpen(true)}
-          onOpenErpQuote={() => setSurfaceMode('erp')}
+          onOpenForgeQuote={() => {
+            setQuoteThumbnail(captureThumbnail());
+            setQuoteModalOpen(true);
+          }}
         />
+        )}
       </div>
 
-      {/* Engineering Modals: 1D 6m Cut Optimizer & A4 Technical Blueprint */}
+      {/* Engineering & Presentation Modals */}
       <CutOptimizerModal
         isOpen={cutOptimizerOpen}
         onClose={() => setCutOptimizerOpen(false)}
+        elements={getVisibleElements()}
+        modelCode={config.modelCode}
+      />
+
+      <SheetNestingModal
+        isOpen={sheetNestingOpen}
+        onClose={() => setSheetNestingOpen(false)}
         elements={getVisibleElements()}
         modelCode={config.modelCode}
       />
@@ -664,6 +743,21 @@ export const CadStudioWorkspace: React.FC = () => {
           setTemplate(id);
           flashBanner('Modelo 3D carregado do Showroom');
         }}
+      />
+
+      <ProjectsHubModal
+        isOpen={projectsHubOpen}
+        onClose={() => setProjectsHubOpen(false)}
+        captureThumbnail={captureThumbnail}
+        onNotify={flashBanner}
+      />
+
+      <ForgeQuoteModal
+        isOpen={quoteModalOpen}
+        onClose={() => setQuoteModalOpen(false)}
+        config={config}
+        elements={getVisibleElements()}
+        thumbnailDataUrl={quoteThumbnail}
       />
 
       <CommandPalette

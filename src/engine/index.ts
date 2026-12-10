@@ -67,3 +67,23 @@ export {
   parseCopilotPrompt,
   type CopilotAction,
 } from './copilot/copilotParser';
+
+export {
+  MECHANICAL_PROPERTIES,
+  computeMomentOfInertiaMm4,
+  analyzeStructure,
+  type StructuralStatus,
+  type MechanicalProperties,
+  type ElementStressResult,
+  type StructuralReport,
+} from './engineering/structuralAnalysis';
+
+export {
+  optimizeSheetNesting2D,
+  type SheetPlacement2D,
+  type SheetPlan2D,
+  type SheetMaterialGroup,
+  type SheetNestingReport,
+} from './engineering/sheetNesting2D';
+
+export { exportObject3DToGlb } from './cad3d/glbExporter';

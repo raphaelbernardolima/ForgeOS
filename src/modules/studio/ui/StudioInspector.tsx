@@ -52,20 +52,24 @@ const LAYER_LABELS: { id: SceneLayerId; label: string }[] = [
 
 interface StudioInspectorProps {
   onExportStl: () => void;
+  onExportGlb: () => void;
   onExportDxf: () => void;
   onExportCsv: () => void;
   onOpenCutOptimizer: () => void;
+  onOpenSheetNesting: () => void;
   onOpenBlueprint: () => void;
-  onOpenErpQuote: () => void;
+  onOpenForgeQuote: () => void;
 }
 
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onExportStl,
+  onExportGlb,
   onExportDxf,
   onExportCsv,
   onOpenCutOptimizer,
+  onOpenSheetNesting,
   onOpenBlueprint,
-  onOpenErpQuote,
+  onOpenForgeQuote,
 }) => {
   const [inspectorTab, setInspectorTab] = useState<'specs' | 'outliner'>('specs');
   const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
@@ -623,45 +627,59 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         )}
       </div>
 
-      {/* Sticky Footer (Exact Figma ForgeFlow + Cut Optimizer + A4 Blueprint + STL/DXF/CSV) */}
+      {/* Sticky Footer (Exact Figma ForgeFlow + 1D/2D Cut + Blueprint + GLB/STL/DXF/CSV) */}
       <div className="border-t border-slate-200 bg-white px-5 py-3.5">
-        <div className="mb-2 grid grid-cols-2 gap-1.5">
+        <div className="mb-2 grid grid-cols-3 gap-1">
           <button
             type="button"
             onClick={onOpenCutOptimizer}
-            className="flex items-center justify-center gap-1.5 border border-[#0F3D3E]/40 bg-[#E6F0F0] py-1.5 font-mono text-[11px] font-bold text-[#0F3D3E] transition-colors hover:bg-[#0F3D3E] hover:text-white"
+            className="border border-[#0F3D3E]/40 bg-[#E6F0F0] py-1.5 font-mono text-[10px] font-bold text-[#0F3D3E] transition-colors hover:bg-[#0F3D3E] hover:text-white"
           >
-            Otimizar Corte 6m
+            Barras 1D
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSheetNesting}
+            className="border border-[#0F3D3E]/40 bg-[#E6F0F0] py-1.5 font-mono text-[10px] font-bold text-[#0F3D3E] transition-colors hover:bg-[#0F3D3E] hover:text-white"
+          >
+            Chapas 2D
           </button>
           <button
             type="button"
             onClick={onOpenBlueprint}
-            className="flex items-center justify-center gap-1.5 border border-slate-300 bg-slate-50 py-1.5 font-mono text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+            className="border border-slate-300 bg-slate-50 py-1.5 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
-            Prancha Técnica A4
+            Prancha A4
           </button>
         </div>
 
-        <div className="mb-2.5 grid grid-cols-3 gap-1.5">
+        <div className="mb-2.5 grid grid-cols-4 gap-1">
+          <button
+            type="button"
+            onClick={onExportGlb}
+            title="Exportar glTF Binary (.glb) para AR / Blender"
+            className="flex items-center justify-center gap-0.5 border border-slate-300 bg-white py-1 font-mono text-[10px] font-bold text-[#0F3D3E] transition-colors hover:border-[#0F3D3E]"
+          >
+            .GLB
+          </button>
           <button
             type="button"
             onClick={onExportStl}
-            className="flex items-center justify-center gap-1 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+            className="flex items-center justify-center gap-0.5 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
-            <Box className="h-3 w-3" />
-            .STL 3D
+            .STL
           </button>
           <button
             type="button"
             onClick={onExportDxf}
-            className="flex items-center justify-center gap-1 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+            className="flex items-center justify-center gap-0.5 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
-            .DXF CAD
+            .DXF
           </button>
           <button
             type="button"
             onClick={onExportCsv}
-            className="flex items-center justify-center gap-1 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+            className="flex items-center justify-center gap-0.5 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
             <FileSpreadsheet className="h-3 w-3" />
             .CSV
@@ -679,7 +697,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </div>
           <button
             type="button"
-            onClick={onOpenErpQuote}
+            onClick={onOpenForgeQuote}
             className="bg-[#0F3D3E] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#0B2F30]"
           >
             Gerar Orçamento

@@ -22,7 +22,7 @@ import type { BaseMaterial } from '@/core/types';
 import { localStorageRepository } from '@/data/repositories/localStorageRepository';
 
 export type StudioTool = 'select' | 'draw' | 'move' | 'extrude' | 'rotate' | 'measure';
-export type RenderMode = 'pbr' | 'clay' | 'xray' | 'wireframe';
+export type RenderMode = 'pbr' | 'clay' | 'stress' | 'xray' | 'wireframe';
 export type CameraPreset = 'iso' | 'front' | 'top' | 'right';
 export type AppSurfaceMode = 'studio' | 'erp';
 
@@ -58,11 +58,13 @@ export interface StudioState {
   measurePoints: [number, number, number][];
   drawStartPointMm: [number, number, number] | null;
 
-  // Real-Time Architectural Sun Study & Live 3D Section Cut
+  // Real-Time Architectural Sun Study, Live 3D Section Cut, Exploded View & Cinema Mode
   sunStudyEnabled: boolean;
   sunHour: number; // 6 to 18
   sectionCutEnabled: boolean;
   sectionCutHeightMm: number;
+  explodeFactor: number; // 0 to 1
+  cinemaMode: boolean;
 
   // Undo / Redo history
   past: StudioSnapshot[];
@@ -86,6 +88,9 @@ export interface StudioState {
   setSunHour: (hour: number) => void;
   toggleSectionCut: () => void;
   setSectionCutHeightMm: (mm: number) => void;
+  setExplodeFactor: (factor: number) => void;
+  toggleCinemaMode: () => void;
+  loadProjectSnapshot: (config: ParametricModelConfig, customElements: CadElement3D[]) => void;
   runCopilotPrompt: (prompt: string) => string;
 
   // Parametric mutations (recorded in history)
@@ -200,6 +205,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     sunHour: 10.5,
     sectionCutEnabled: false,
     sectionCutHeightMm: 1600,
+    explodeFactor: 0,
+    cinemaMode: false,
 
     past: [],
     future: [],
@@ -250,6 +257,21 @@ export const useStudioStore = create<StudioState>((set, get) => {
     toggleSectionCut: () => set((s) => ({ sectionCutEnabled: !s.sectionCutEnabled })),
     setSectionCutHeightMm: (sectionCutHeightMm) =>
       set({ sectionCutHeightMm: Math.max(200, Math.min(5000, sectionCutHeightMm)) }),
+    setExplodeFactor: (explodeFactor) =>
+      set({ explodeFactor: Math.max(0, Math.min(1, explodeFactor)) }),
+    toggleCinemaMode: () => set((s) => ({ cinemaMode: !s.cinemaMode })),
+    loadProjectSnapshot: (nextConfig, nextCustom) => {
+      const history = pushHistory();
+      persistSnapshot({ config: nextConfig, customElements: nextCustom });
+      set({
+        ...history,
+        config: nextConfig,
+        parametricElements: buildParametricScene(nextConfig),
+        customElements: nextCustom,
+        selectedId: null,
+        explodeFactor: 0,
+      });
+    },
 
     runCopilotPrompt: (prompt) => {
       const action = parseCopilotPrompt(prompt);

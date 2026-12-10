@@ -17,6 +17,7 @@ import {
   TransformControls,
 } from '@react-three/drei';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   BookmarkPlus,
@@ -86,9 +87,13 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
         else shape.lineTo(x * MM_TO_M, -z * MM_TO_M);
       });
       shape.closePath();
+      const bevelM = Math.min((element.bevelMm ?? 0) * MM_TO_M, element.sizeMm[1] * MM_TO_M * 0.25);
       const geom = new THREE.ExtrudeGeometry(shape, {
         depth: element.sizeMm[1] * MM_TO_M,
-        bevelEnabled: false,
+        bevelEnabled: bevelM > 0.001,
+        bevelThickness: bevelM,
+        bevelSize: bevelM,
+        bevelSegments: 3,
       });
       geom.rotateX(-Math.PI / 2);
       geom.center();
@@ -132,7 +137,15 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
       shape.lineTo(-innerR, -halfH);
       shape.closePath();
 
-      const geom = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false, curveSegments: 24 });
+      const bevelM = Math.min((element.bevelMm ?? 0) * MM_TO_M, d * 0.25);
+      const geom = new THREE.ExtrudeGeometry(shape, {
+        depth: d,
+        bevelEnabled: bevelM > 0.001,
+        bevelThickness: bevelM,
+        bevelSize: bevelM,
+        bevelSegments: 3,
+        curveSegments: 24,
+      });
       geom.center();
       return geom;
     }
@@ -228,6 +241,83 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
       return geom;
     }
 
+    if (element.shapeType === 'arc-wall') {
+      const [spanMm, hMm, thickMm] = element.sizeMm;
+      const ctrl = element.arcControlPointMm ?? [spanMm / 2, -650];
+      const end = element.arcEndPointMm ?? [spanMm, 0];
+      const curve = new THREE.QuadraticBezierCurve(
+        new THREE.Vector2(0, 0),
+        new THREE.Vector2(ctrl[0] * MM_TO_M, -ctrl[1] * MM_TO_M),
+        new THREE.Vector2(end[0] * MM_TO_M, -end[1] * MM_TO_M),
+      );
+      const halfT = Math.max(0.03, (thickMm / 2) * MM_TO_M);
+      const steps = 24;
+      const leftPts: THREE.Vector2[] = [];
+      const rightPts: THREE.Vector2[] = [];
+
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const p = curve.getPoint(t);
+        const tan = curve.getTangent(t).normalize();
+        const nx = -tan.y;
+        const ny = tan.x;
+        leftPts.push(new THREE.Vector2(p.x + nx * halfT, p.y + ny * halfT));
+        rightPts.push(new THREE.Vector2(p.x - nx * halfT, p.y - ny * halfT));
+      }
+
+      const shape = new THREE.Shape();
+      leftPts.forEach((p, i) => (i === 0 ? shape.moveTo(p.x, p.y) : shape.lineTo(p.x, p.y)));
+      for (let i = rightPts.length - 1; i >= 0; i--) {
+        shape.lineTo(rightPts[i].x, rightPts[i].y);
+      }
+      shape.closePath();
+
+      const bevelM = Math.min((element.bevelMm ?? 0) * MM_TO_M, halfT * 0.45);
+      const geom = new THREE.ExtrudeGeometry(shape, {
+        depth: hMm * MM_TO_M,
+        bevelEnabled: bevelM > 0.001,
+        bevelThickness: bevelM,
+        bevelSize: bevelM,
+        bevelSegments: 2,
+      });
+      geom.rotateX(-Math.PI / 2);
+      geom.translate(0, -(hMm * MM_TO_M) / 2, 0);
+      return geom;
+    }
+
+    if (element.shapeType === 'tube-sweep') {
+      const rawPts =
+        element.sweepPathMm && element.sweepPathMm.length >= 2
+          ? element.sweepPathMm
+          : [
+              [0, 0, 0],
+              [900, 400, 0],
+              [1800, 0, 500],
+            ];
+      const curve = new THREE.CatmullRomCurve3(
+        rawPts.map(([x, y, z]) => new THREE.Vector3(x * MM_TO_M, y * MM_TO_M, z * MM_TO_M)),
+      );
+      const radius = Math.max(0.015, (element.tubeRadiusMm ?? 45) * MM_TO_M);
+      return new THREE.TubeGeometry(curve, Math.max(24, rawPts.length * 16), radius, 16, false);
+    }
+
+    // Real Shapr3D-style Rounded / Beveled Box when bevelMm > 0
+    if (
+      (element.bevelMm ?? 0) > 0 &&
+      (!element.shapeType || element.shapeType === 'box') &&
+      (!element.profileType || element.profileType === 'solid-box' || element.profileType === 'metalon-square' || element.profileType === 'metalon-rect')
+    ) {
+      const [wMm, hMm, dMm] = element.sizeMm;
+      const w = wMm * MM_TO_M;
+      const h = hMm * MM_TO_M;
+      const d = dMm * MM_TO_M;
+      const maxR = Math.min(w, h, d) * 0.42;
+      const r = Math.min((element.bevelMm ?? 0) * MM_TO_M, maxR);
+      if (r > 0.001) {
+        return new RoundedBoxGeometry(w, h, d, 4, r);
+      }
+    }
+
     const p = element.profileType;
     if (p !== 'angle-l' && p !== 'channel-u' && p !== 'i-beam') return null;
 
@@ -257,7 +347,19 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
       geom.rotateX(Math.PI / 2);
     }
     return geom;
-  }, [element.shapeType, element.profileType, element.sizeMm, element.wallThicknessMm]);
+  }, [
+    element.shapeType,
+    element.profileType,
+    element.sizeMm,
+    element.wallThicknessMm,
+    element.bevelMm,
+    element.lathePreset,
+    element.arcControlPointMm,
+    element.arcEndPointMm,
+    element.sweepPathMm,
+    element.tubeRadiusMm,
+    element.terrainHeightsMm,
+  ]);
 }
 
 interface CadMeshProps {
@@ -834,6 +936,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     measurePoints,
     drawStartPointMm,
     polygonDraftPointsMm,
+    arcDraftPointsMm,
+    sweepDraftPointsMm,
     savedScenes,
     importedModels,
     floorplanUnderlay,
@@ -865,6 +969,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     addPolygonVertex,
     clearPolygonDraft,
     commitPolygonExtrude,
+    addArcDraftPoint,
+    clearArcDraft,
+    commitArcWall,
+    addSweepPoint,
+    clearSweepDraft,
+    commitSweepTube,
     transformElement,
   } = useStudioStore();
 
@@ -913,10 +1023,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const wallMode = activeTool === 'wall';
   const rectMode = activeTool === 'rect';
   const circleMode = activeTool === 'circle';
+  const arcMode = activeTool === 'arc';
+  const sweepMode = activeTool === 'sweep';
   const polygonMode = activeTool === 'polygon';
   const paintMode = activeTool === 'paint';
   const eyedropperMode = activeTool === 'eyedropper';
-  const drawMode = activeTool === 'draw' || wallMode || rectMode || circleMode || polygonMode;
+  const drawMode =
+    activeTool === 'draw' ||
+    wallMode ||
+    rectMode ||
+    circleMode ||
+    arcMode ||
+    sweepMode ||
+    polygonMode;
 
   // Auto-Tour Cinematic Playback across Saved Camera Scenes
   useEffect(() => {
@@ -1277,7 +1396,56 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {drawMode && !polygonMode && (
+        {arcMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>
+              {arcDraftPointsMm.length === 0
+                ? 'Parede Curva / Arco (A): 1º clique no início'
+                : arcDraftPointsMm.length === 1
+                  ? 'Parede Curva / Arco (A): 2º clique no ponto final'
+                  : 'Parede Curva / Arco (A): mova o mouse para curvar e dê o 3º clique!'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                clearArcDraft();
+                setTool('select');
+              }}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {sweepMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>
+              Follow Me / Tubo (U): {sweepDraftPointsMm.length} ponto(s) no caminho
+            </span>
+            {sweepDraftPointsMm.length >= 2 && (
+              <button
+                type="button"
+                onClick={() => commitSweepTube(45)}
+                className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D3E] hover:bg-slate-100"
+              >
+                Gerar Tubo / Corrimão
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearSweepDraft();
+                setTool('select');
+              }}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {drawMode && !polygonMode && !arcMode && !sweepMode && (
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
               {drawStartPointMm
@@ -1912,6 +2080,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               } else if (polygonMode) {
                 const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
                 addPolygonVertex([pt[0], pt[2]]);
+              } else if (arcMode) {
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
+                if (arcDraftPointsMm.length < 2) {
+                  addArcDraftPoint(pt);
+                } else {
+                  commitArcWall(pt, 2800, 180);
+                  setDrawHoverPtMm(null);
+                }
+              } else if (sweepMode) {
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
+                addSweepPoint([pt[0], 900, pt[2]]);
               } else if (drawMode) {
                 const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
                 if (!drawStartPointMm) {
@@ -1970,6 +2149,72 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             color={axisLock === 'x' ? '#DC2626' : '#2563EB'}
             lineWidth={2}
           />
+        )}
+
+        {/* Live Arc / Curved Wall 3-Click Preview */}
+        {arcMode && arcDraftPointsMm.length > 0 && (
+          <group>
+            {arcDraftPointsMm.map((p, idx) => (
+              <mesh key={`arc-pt-${idx}`} position={[p[0] * MM_TO_M, 0.08, p[2] * MM_TO_M]}>
+                <sphereGeometry args={[0.06, 16, 16]} />
+                <meshBasicMaterial color="#0F3D3E" />
+              </mesh>
+            ))}
+            {arcDraftPointsMm.length === 1 && drawHoverPtMm && (
+              <Line
+                points={[
+                  [arcDraftPointsMm[0][0] * MM_TO_M, 0.08, arcDraftPointsMm[0][2] * MM_TO_M],
+                  [drawHoverPtMm[0] * MM_TO_M, 0.08, drawHoverPtMm[2] * MM_TO_M],
+                ]}
+                color="#0F3D3E"
+                lineWidth={3}
+              />
+            )}
+            {arcDraftPointsMm.length === 2 && drawHoverPtMm && (
+              <Line
+                points={Array.from({ length: 21 }, (_, i) => {
+                  const t = i / 20;
+                  const p0 = arcDraftPointsMm[0];
+                  const p2 = arcDraftPointsMm[1];
+                  const cx = 2 * drawHoverPtMm[0] - 0.5 * (p0[0] + p2[0]);
+                  const cz = 2 * drawHoverPtMm[2] - 0.5 * (p0[2] + p2[2]);
+                  const x = (1 - t) * (1 - t) * p0[0] + 2 * (1 - t) * t * cx + t * t * p2[0];
+                  const z = (1 - t) * (1 - t) * p0[2] + 2 * (1 - t) * t * cz + t * t * p2[2];
+                  return [x * MM_TO_M, 0.12, z * MM_TO_M] as [number, number, number];
+                })}
+                color="#10B981"
+                lineWidth={4}
+              />
+            )}
+          </group>
+        )}
+
+        {/* Live Follow Me / Sweep Path Preview */}
+        {sweepMode && sweepDraftPointsMm.length > 0 && (
+          <group>
+            {sweepDraftPointsMm.map((p, idx) => (
+              <mesh key={`sw-pt-${idx}`} position={[p[0] * MM_TO_M, p[1] * MM_TO_M, p[2] * MM_TO_M]}>
+                <sphereGeometry args={[0.055, 16, 16]} />
+                <meshBasicMaterial color="#0F3D3E" />
+              </mesh>
+            ))}
+            {(sweepDraftPointsMm.length >= 2 || drawHoverPtMm) && (
+              <Line
+                points={[
+                  ...sweepDraftPointsMm.map((p): [number, number, number] => [
+                    p[0] * MM_TO_M,
+                    p[1] * MM_TO_M,
+                    p[2] * MM_TO_M,
+                  ]),
+                  ...(drawHoverPtMm
+                    ? [[drawHoverPtMm[0] * MM_TO_M, 0.9, drawHoverPtMm[2] * MM_TO_M] as [number, number, number]]
+                    : []),
+                ]}
+                color="#0F3D3E"
+                lineWidth={3.5}
+              />
+            )}
+          </group>
         )}
 
         {/* Live Polygon Draft Preview */}
@@ -2059,7 +2304,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </group>
         )}
 
-        {drawMode && !rectMode && !circleMode && !polygonMode && drawStartPointMm && drawHoverPtMm && (
+        {drawMode && !rectMode && !circleMode && !arcMode && !sweepMode && !polygonMode && drawStartPointMm && drawHoverPtMm && (
           <group>
             <mesh
               position={[

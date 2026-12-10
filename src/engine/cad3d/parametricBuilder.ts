@@ -30,7 +30,9 @@ export type CadShapeType =
   | 'capsule'
   | 'terrain'
   | 'text3d'
-  | 'lathe';
+  | 'lathe'
+  | 'arc-wall'
+  | 'tube-sweep';
 
 export type LathePreset = 'vase' | 'column' | 'dome' | 'pedestal';
 
@@ -142,6 +144,15 @@ export interface CadElement3D {
   terrainHeightsMm?: number[];
   /** Optional 360° revolution profile preset when shapeType === 'lathe' (Follow Me) */
   lathePreset?: LathePreset;
+  /** Optional edge bevel / fillet radius in mm (0 = sharp 90°, up to 120mm) */
+  bevelMm?: number;
+  /** Relative XZ control & end points (mm) for curved arc-wall (start is [0, 0]) */
+  arcControlPointMm?: [number, number];
+  arcEndPointMm?: [number, number];
+  /** Relative 3D points (mm) for Follow Me tubular sweep path */
+  sweepPathMm?: [number, number, number][];
+  /** Cross-section radius in mm for tube-sweep (defaults to 45mm) */
+  tubeRadiusMm?: number;
   /** Marks element as an architectural light fixture emitting real Three.js light */
   isLightSource?: boolean;
   lightColorHex?: string;

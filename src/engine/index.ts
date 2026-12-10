@@ -154,3 +154,9 @@ export {
   decodeSceneFromHash,
   type SharedScenePayload,
 } from './cad3d/shareCodec';
+
+export {
+  booleanSubtract3D,
+  booleanIntersect3D,
+  booleanUnion3D,
+} from './cad3d/solidTools';

@@ -310,4 +310,44 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().clearFloorplanUnderlay();
     expect(useStudioStore.getState().floorplanUnderlay).toBeNull();
   });
+
+  it('supports Bevel/Fillet sync, Curved Arc Wall (A), Follow Me Sweep (U), Solid Tools Booleans & Duplicate Above (Shift+D)', () => {
+    // Bevel/Fillet sync across Component instances
+    useStudioStore.getState().addFreeformElement('box');
+    const b1 = useStudioStore.getState().customElements[0];
+    useStudioStore.getState().makeComponentFromSelected();
+    useStudioStore.getState().instantiateComponent();
+    useStudioStore.getState().setElementBevel(b1.id, 35);
+    expect(useStudioStore.getState().customElements[0].bevelMm).toBe(35);
+    expect(useStudioStore.getState().customElements[1].bevelMm).toBe(35);
+
+    // Duplicate Above (Shift+D)
+    useStudioStore.getState().setSelectedId(b1.id);
+    useStudioStore.getState().duplicateAboveSelected();
+    const stacked = useStudioStore.getState().customElements[2];
+    expect(stacked.positionMm[1]).toBe(b1.positionMm[1] + b1.sizeMm[1]);
+
+    // Curved Arc Wall (A)
+    useStudioStore.getState().addArcDraftPoint([0, 0, 0]);
+    useStudioStore.getState().addArcDraftPoint([3000, 0, 0]);
+    useStudioStore.getState().commitArcWall([1500, 0, -800]);
+    const arc = useStudioStore.getState().customElements.find((e) => e.shapeType === 'arc-wall');
+    expect(arc).toBeDefined();
+    expect(arc!.arcEndPointMm).toEqual([3000, 0]);
+
+    // Follow Me Tube Sweep (U)
+    useStudioStore.getState().addSweepPoint([0, 900, 0]);
+    useStudioStore.getState().addSweepPoint([1000, 900, 500]);
+    useStudioStore.getState().addSweepPoint([2000, 900, 0]);
+    useStudioStore.getState().commitSweepTube(50);
+    const tube = useStudioStore.getState().customElements.find((e) => e.shapeType === 'tube-sweep');
+    expect(tube).toBeDefined();
+    expect(tube!.tubeRadiusMm).toBe(50);
+
+    // Solid Tools Boolean Intersect
+    useStudioStore.getState().setSelectedId(b1.id);
+    useStudioStore.getState().toggleSelectId(useStudioStore.getState().customElements[1].id, true);
+    const ok = useStudioStore.getState().runBooleanOp('union');
+    expect(ok).toBe(true);
+  });
 });

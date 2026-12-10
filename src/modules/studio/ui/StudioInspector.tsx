@@ -41,6 +41,7 @@ import {
   computeElementMassKg,
   computeEngineeringSummary3D,
   displayToMm,
+  formatLength,
   getUnitStep,
   inferIfcClass,
   mmToDisplay,
@@ -124,6 +125,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     setElementProfile,
     setElementIfcClass,
     setElementCallout,
+    setElementBevel,
+    runBooleanOp,
+    duplicateAboveSelected,
     addText3DElement,
     addTerrainSandbox,
     sculptTerrain,
@@ -263,6 +267,40 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 Empilhar
               </button>
             </div>
+            {/* Solid Tools 3D Booleans (when exactly 2 solids are selected) */}
+            {selectedIds.length === 2 && (
+              <div className="border-t border-[#0F3D3E]/15 pt-2">
+                <p className="mb-1 font-mono text-[9px] font-bold uppercase tracking-wider text-[#0F3D3E]">
+                  Solid Tools Booleanas 3D (A vs B)
+                </p>
+                <div className="grid grid-cols-3 gap-1 font-mono text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => runBooleanOp('subtract')}
+                    title="Subtrair Peça B da Peça A (Perfurar / Entalhar)"
+                    className="rounded-lg bg-red-600 py-1 font-bold text-white hover:bg-red-700"
+                  >
+                    Subtrair
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runBooleanOp('intersect')}
+                    title="Manter apenas o volume onde A e B se cruzam"
+                    className="rounded-lg bg-indigo-600 py-1 font-bold text-white hover:bg-indigo-700"
+                  >
+                    Interseção
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runBooleanOp('union')}
+                    title="Fundir A e B em um único sólido"
+                    className="rounded-lg bg-[#0F3D3E] py-1 font-bold text-white hover:bg-[#0B2F30]"
+                  >
+                    Unir
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -412,7 +450,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   className="flex items-center gap-1 text-[10px] font-semibold text-[#0F3D3E] hover:underline"
                 >
                   <ArrowDownToLine className="h-3 w-3" />
-                  Apoiar no Piso
+                  Piso
+                </button>
+                <button
+                  type="button"
+                  onClick={duplicateAboveSelected}
+                  title="Duplicar apoiado exatamente no topo (Shift+D)"
+                  className="ml-2 text-[10px] font-semibold text-indigo-700 hover:underline"
+                >
+                  + Acima (⇧D)
                 </button>
               </div>
               <div className="grid grid-cols-3 gap-1.5">
@@ -446,18 +492,22 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   Rotação (°)
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next: [number, number, number] = [...selectedElement.rotationRad];
-                    next[1] += Math.PI / 2;
-                    transformElement(selectedElement.id, { rotationRad: next });
-                  }}
-                  className="flex items-center gap-1 text-[10px] font-semibold text-[#0F3D3E] hover:underline"
-                >
-                  <RotateCw className="h-3 w-3" />
-                  +90° Y
-                </button>
+                <div className="flex items-center gap-1">
+                  {[15, 30, 45, 90].map((deg) => (
+                    <button
+                      key={deg}
+                      type="button"
+                      onClick={() => {
+                        const next: [number, number, number] = [...selectedElement.rotationRad];
+                        next[1] += (deg * Math.PI) / 180;
+                        transformElement(selectedElement.id, { rotationRad: next });
+                      }}
+                      className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0F3D3E] hover:bg-[#0F3D3E] hover:text-white"
+                    >
+                      +{deg}°
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {(['RX', 'RY', 'RZ'] as const).map((label, axis) => (
@@ -483,6 +533,27 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   </label>
                 ))}
               </div>
+            </div>
+
+            {/* Shapr3D-Style Edge Bevel / Fillet Slider */}
+            <div className="rounded-lg border border-slate-200/80 bg-white px-2.5 py-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Chanfro / Arredondar (Bevel)
+                </span>
+                <span className="font-mono text-[10px] font-bold text-[#0F3D3E]">
+                  {formatLength(selectedElement.bevelMm ?? 0, displayUnit)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={120}
+                step={5}
+                value={selectedElement.bevelMm ?? 0}
+                onChange={(e) => setElementBevel(selectedElement.id, Number(e.target.value))}
+                className="mt-1.5 h-1.5 w-full cursor-pointer accent-[#0F3D3E]"
+              />
             </div>
 
             {/* Smart Color Picker (PT-BR names + #HEX + PBR Finish) */}

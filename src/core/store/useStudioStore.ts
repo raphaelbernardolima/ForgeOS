@@ -11,6 +11,9 @@ import {
   DEFAULT_MODEL_CONFIG,
   METAL_PROFILES,
   SHOWROOM_TEMPLATES,
+  booleanIntersect3D,
+  booleanSubtract3D,
+  booleanUnion3D,
   buildParametricScene,
   createCatalogElement,
   cutOpeningInWall,
@@ -37,6 +40,8 @@ export type StudioTool =
   | 'wall'
   | 'rect'
   | 'circle'
+  | 'arc'
+  | 'sweep'
   | 'polygon'
   | 'paint'
   | 'eyedropper'
@@ -113,6 +118,8 @@ export interface StudioState {
   measurePoints: [number, number, number][];
   drawStartPointMm: [number, number, number] | null;
   polygonDraftPointsMm: [number, number][];
+  arcDraftPointsMm: [number, number, number][];
+  sweepDraftPointsMm: [number, number, number][];
 
   // Saved Camera Scenes (SketchUp Scenes) & Imported External 3D Models (.GLB/.STL)
   savedScenes: CameraScene[];
@@ -164,6 +171,15 @@ export interface StudioState {
   addPolygonVertex: (ptMm: [number, number]) => void;
   clearPolygonDraft: () => void;
   commitPolygonExtrude: (heightMm?: number) => void;
+  addArcDraftPoint: (ptMm: [number, number, number]) => void;
+  clearArcDraft: () => void;
+  commitArcWall: (bulgePtMm: [number, number, number], heightMm?: number, thicknessMm?: number) => void;
+  addSweepPoint: (ptMm: [number, number, number]) => void;
+  clearSweepDraft: () => void;
+  commitSweepTube: (radiusMm?: number) => void;
+  setElementBevel: (id: string, bevelMm: number) => void;
+  runBooleanOp: (op: 'subtract' | 'intersect' | 'union') => boolean;
+  duplicateAboveSelected: () => void;
   toggleSunStudy: () => void;
   setSunHour: (hour: number) => void;
   toggleSectionCut: () => void;
@@ -375,6 +391,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     measurePoints: [],
     drawStartPointMm: null,
     polygonDraftPointsMm: [],
+    arcDraftPointsMm: [],
+    sweepDraftPointsMm: [],
 
     savedScenes: [],
     pendingCameraTarget: null,
@@ -940,6 +958,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
           y: 450,
           mat: 'travertine-marble',
         },
+        'arc-wall': {
+          name: `Parede Curva #${idx}`,
+          size: [3000, 2800, 180],
+          y: 1400,
+          mat: 'plaster-white',
+        },
+        'tube-sweep': {
+          name: `Tubo / Corrimão 3D #${idx}`,
+          size: [2000, 900, 600],
+          y: 450,
+          mat: 'brushed-brass',
+        },
       };
 
       const d = defaults[shape];
@@ -1251,6 +1281,196 @@ export const useStudioStore = create<StudioState>((set, get) => {
         floorplanUnderlay: s.floorplanUnderlay ? { ...s.floorplanUnderlay, ...patch } : null,
       })),
     clearFloorplanUnderlay: () => set({ floorplanUnderlay: null }),
+
+    addArcDraftPoint: (ptMm) =>
+      set((s) => ({ arcDraftPointsMm: [...s.arcDraftPointsMm.slice(0, 1), ptMm] })),
+    clearArcDraft: () => set({ arcDraftPointsMm: [] }),
+    commitArcWall: (bulgePtMm, heightMm = 2800, thicknessMm = 180) => {
+      const { arcDraftPointsMm, customElements, config } = get();
+      if (arcDraftPointsMm.length < 2) return;
+      const [start, end] = arcDraftPointsMm;
+      const history = pushHistory();
+      const idx = customElements.length + 1;
+
+      // Quadratic Bezier control point passing near bulgePtMm at t=0.5: C = 2*B - 0.5*(P0 + P2)
+      const cx = 2 * bulgePtMm[0] - 0.5 * (start[0] + end[0]);
+      const cz = 2 * bulgePtMm[2] - 0.5 * (start[2] + end[2]);
+      const span = Math.max(400, Math.round(Math.hypot(end[0] - start[0], end[2] - start[2])));
+
+      const newEl: CadElement3D = {
+        id: `arc-wall-${Date.now()}-${idx}`,
+        name: `Parede Curva #${idx}`,
+        layer: 'custom',
+        positionMm: [Math.round(start[0]), Math.round(heightMm / 2), Math.round(start[2])],
+        sizeMm: [span, heightMm, thicknessMm],
+        rotationRad: [0, 0, 0],
+        material: 'plaster-white',
+        shapeType: 'arc-wall',
+        ifcClass: 'IfcWall',
+        arcControlPointMm: [Math.round(cx - start[0]), Math.round(cz - start[2])],
+        arcEndPointMm: [Math.round(end[0] - start[0]), Math.round(end[2] - start[2])],
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: thicknessMm,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        selectedIds: [newEl.id],
+        arcDraftPointsMm: [],
+      });
+    },
+
+    addSweepPoint: (ptMm) =>
+      set((s) => ({ sweepDraftPointsMm: [...s.sweepDraftPointsMm, ptMm] })),
+    clearSweepDraft: () => set({ sweepDraftPointsMm: [] }),
+    commitSweepTube: (radiusMm = 45) => {
+      const { sweepDraftPointsMm, customElements, config } = get();
+      if (sweepDraftPointsMm.length < 2) return;
+      const history = pushHistory();
+      const idx = customElements.length + 1;
+
+      const origin = sweepDraftPointsMm[0];
+      const relPath: [number, number, number][] = sweepDraftPointsMm.map(([x, y, z]) => [
+        Math.round(x - origin[0]),
+        Math.round(y - origin[1]),
+        Math.round(z - origin[2]),
+      ]);
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (const [x, y, z] of sweepDraftPointsMm) {
+        minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+        minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+      }
+
+      const newEl: CadElement3D = {
+        id: `sweep-${Date.now()}-${idx}`,
+        name: `Follow Me Tubo #${idx}`,
+        layer: 'custom',
+        positionMm: [Math.round(origin[0]), Math.round(origin[1] + radiusMm), Math.round(origin[2])],
+        sizeMm: [
+          Math.max(200, Math.round(maxX - minX + radiusMm * 2)),
+          Math.max(radiusMm * 2, Math.round(maxY - minY + radiusMm * 2)),
+          Math.max(200, Math.round(maxZ - minZ + radiusMm * 2)),
+        ],
+        rotationRad: [0, 0, 0],
+        material: config.material,
+        shapeType: 'tube-sweep',
+        sweepPathMm: relPath,
+        tubeRadiusMm: Math.max(15, Math.round(radiusMm)),
+        profileType: 'round-tube',
+        hollowProfile: true,
+        wallThicknessMm: 3,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        selectedIds: [newEl.id],
+        sweepDraftPointsMm: [],
+      });
+    },
+
+    setElementBevel: (id, bevelMm) => {
+      const clamped = Math.max(0, Math.min(120, Math.round(bevelMm)));
+      const pool = resolveEditablePool(id);
+      const target = pool.customElements.find((e) => e.id === id);
+      if (!target) return;
+      const compId = target.componentId;
+      const nextCustom = pool.customElements.map((el) =>
+        el.id === id || (compId && el.componentId === compId)
+          ? { ...el, bevelMm: clamped }
+          : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    runBooleanOp: (op) => {
+      const { selectedIds } = get();
+      if (selectedIds.length < 2) return false;
+      const pool = resolveEditablePool(selectedIds[0]);
+      const a = pool.customElements.find((e) => e.id === selectedIds[0]);
+      const b = pool.customElements.find((e) => e.id === selectedIds[1]);
+      if (!a || !b) return false;
+
+      let resultPieces: CadElement3D[] = [];
+      if (op === 'subtract') {
+        const sub = booleanSubtract3D(a, b);
+        if (!sub) return false;
+        resultPieces = sub;
+      } else if (op === 'intersect') {
+        const inter = booleanIntersect3D(a, b);
+        if (!inter) return false;
+        resultPieces = [inter];
+      } else {
+        resultPieces = [booleanUnion3D(a, b)];
+      }
+
+      const history = pushHistory();
+      const remaining = pool.customElements.filter((e) => e.id !== a.id && e.id !== b.id);
+      const nextCustom = [...remaining, ...resultPieces];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+        selectedId: resultPieces[0]?.id ?? null,
+        selectedIds: resultPieces.map((p) => p.id),
+      });
+      return true;
+    },
+
+    duplicateAboveSelected: () => {
+      const { selectedId } = get();
+      if (!selectedId) return;
+      const pool = resolveEditablePool(selectedId);
+      const src = pool.customElements.find((e) => e.id === selectedId);
+      if (!src) return;
+
+      const history = pushHistory();
+      const clone: CadElement3D = {
+        ...src,
+        id: `stack-${Date.now()}`,
+        name: `${src.name} (Acima)`,
+        positionMm: [
+          src.positionMm[0],
+          Math.round(src.positionMm[1] + src.sizeMm[1]),
+          src.positionMm[2],
+        ],
+        sizeMm: [...src.sizeMm] as [number, number, number],
+        rotationRad: [...src.rotationRad] as [number, number, number],
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...pool.customElements, clone];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+        selectedId: clone.id,
+        selectedIds: [clone.id],
+      });
+    },
 
     addLatheShape: (preset) => {
       const history = pushHistory();

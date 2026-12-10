@@ -10,12 +10,14 @@ import {
   Download,
   FileSpreadsheet,
   FolderKanban,
+  HelpCircle,
   Maximize2,
   MousePointer2,
   Move,
   PaintBucket,
   Pencil,
   Pentagon,
+  Pipette,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -44,6 +46,7 @@ import { ShowroomModal } from './ShowroomModal';
 import { CommandPalette } from './CommandPalette';
 import { ProjectsHubModal } from './ProjectsHubModal';
 import { ForgeQuoteModal } from './ForgeQuoteModal';
+import { ShortcutsModal } from './ShortcutsModal';
 
 function triggerDownload(content: string | Blob, filename: string, mime = 'text/plain') {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
@@ -108,6 +111,7 @@ export const CadStudioWorkspace: React.FC = () => {
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [projectsHubOpen, setProjectsHubOpen] = useState(false);
   const [quoteModalOpen, setQuoteModalOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [quoteThumbnail, setQuoteThumbnail] = useState<string | undefined>(undefined);
 
   const {
@@ -213,13 +217,16 @@ export const CadStudioWorkspace: React.FC = () => {
         r: 'rect',
         g: 'polygon',
         k: 'paint',
+        i: 'eyedropper',
         m: 'move',
         p: 'extrude',
         s: 'extrude',
         q: 'rotate',
         t: 'measure',
       };
-      if (toolMap[key]) {
+      if (e.key === '?') {
+        setShortcutsOpen((prev) => !prev);
+      } else if (toolMap[key]) {
         setTool(toolMap[key]);
       } else if (key === 'b') {
         addFreeformElement('beam');
@@ -545,6 +552,15 @@ export const CadStudioWorkspace: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setShortcutsOpen(true)}
+              title="Atalhos de Teclado (?)"
+              className="hidden h-8 w-8 items-center justify-center rounded-xl border border-transparent text-slate-500 transition-all hover:border-slate-200 hover:bg-slate-50 hover:text-slate-900 sm:flex"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSurfaceMode('erp')}
               title="Abrir Modo Oficina (ERP Opcional)"
               className="hidden items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all hover:border-slate-300 hover:bg-white hover:text-slate-900 lg:flex"
@@ -625,6 +641,15 @@ export const CadStudioWorkspace: React.FC = () => {
                 onClick={() => setTool('paint')}
               >
                 <PaintBucket className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
+                active={activeTool === 'eyedropper'}
+                label="Conta-Gotas (Capturar Cor)"
+                shortcut="I"
+                onClick={() => setTool('eyedropper')}
+              >
+                <Pipette className="h-4 w-4" />
               </FloatingToolButton>
 
               <FloatingToolButton
@@ -803,6 +828,11 @@ export const CadStudioWorkspace: React.FC = () => {
           const summary = runCopilotPrompt(prompt);
           flashToast(summary);
         }}
+      />
+
+      <ShortcutsModal
+        isOpen={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );

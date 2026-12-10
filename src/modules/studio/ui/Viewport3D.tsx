@@ -23,12 +23,15 @@ import {
   Footprints,
   Grid3x3,
   Moon,
+  Pause,
+  Play,
   Ruler,
   Scissors,
   ShieldAlert,
   ShieldCheck,
   Sun,
   Sunset,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -142,9 +145,11 @@ interface CadMeshProps {
   measureMode: boolean;
   drawMode: boolean;
   paintMode: boolean;
+  eyedropperMode: boolean;
   clippingPlanes: THREE.Plane[];
   onSelect: (id: string, multi: boolean) => void;
   onPaint: (id: string) => void;
+  onSampleColor: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
   onDraggingChange: (dragging: boolean) => void;
   onCommitTransform: (
@@ -170,9 +175,11 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   measureMode,
   drawMode,
   paintMode,
+  eyedropperMode,
   clippingPlanes,
   onSelect,
   onPaint,
+  onSampleColor,
   onMeasureClick,
   onDraggingChange,
   onCommitTransform,
@@ -234,6 +241,10 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (drawMode) return;
+    if (eyedropperMode) {
+      onSampleColor(element.id);
+      return;
+    }
     if (paintMode) {
       onPaint(element.id);
       return;
@@ -446,6 +457,41 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   return meshNode;
 });
 
+/**
+ * Iconic 1.75 m Architectural Scale Figure (SketchUp-style human reference)
+ * Helps judge real-world door heights, ceiling clearance, and stair proportions at a glance.
+ */
+const ArchitecturalScaleFigure: React.FC<{ position: [number, number, number] }> = ({
+  position,
+}) => (
+  <group position={position}>
+    {/* Head */}
+    <mesh position={[0, 1.63, 0]} castShadow>
+      <sphereGeometry args={[0.11, 16, 16]} />
+      <meshStandardMaterial color="#0F3D3E" roughness={0.6} />
+    </mesh>
+    {/* Torso */}
+    <mesh position={[0, 1.15, 0]} castShadow>
+      <capsuleGeometry args={[0.16, 0.42, 8, 16]} />
+      <meshStandardMaterial color="#0F3D3E" roughness={0.65} />
+    </mesh>
+    {/* Left & Right Legs */}
+    <mesh position={[-0.08, 0.44, 0]} castShadow>
+      <capsuleGeometry args={[0.065, 0.72, 6, 12]} />
+      <meshStandardMaterial color="#1E293B" roughness={0.7} />
+    </mesh>
+    <mesh position={[0.08, 0.44, 0]} castShadow>
+      <capsuleGeometry args={[0.065, 0.72, 6, 12]} />
+      <meshStandardMaterial color="#1E293B" roughness={0.7} />
+    </mesh>
+    {/* Ground Reference Ring */}
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]}>
+      <ringGeometry args={[0.24, 0.28, 24]} />
+      <meshBasicMaterial color="#0F3D3E" transparent opacity={0.45} />
+    </mesh>
+  </group>
+);
+
 interface Viewport3DProps {
   canvasContainerRef?: React.RefObject<HTMLDivElement | null>;
   sceneGroupRef?: React.RefObject<THREE.Group | null>;
@@ -462,6 +508,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   }>({ pos: [5.5, 3.6, 6.8], target: [0, 1.3, 0] });
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
+  const [isAutoTouring, setIsAutoTouring] = useState(false);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
   const [vcbInput, setVcbInput] = useState('');
   const [activePopover, setActivePopover] = useState<'sun' | 'cut' | 'explode' | null>(null);
@@ -484,12 +531,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     setRenderMode,
     setLightingMood,
     paintElement,
+    sampleColorFromElement,
     cameraPreset,
     setCameraPreset,
     showDimensions,
     showGrid,
+    showScaleFigure,
     toggleDimensions,
     toggleGrid,
+    toggleScaleFigure,
     measurePoints,
     drawStartPointMm,
     polygonDraftPointsMm,
@@ -571,7 +621,23 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const rectMode = activeTool === 'rect';
   const polygonMode = activeTool === 'polygon';
   const paintMode = activeTool === 'paint';
+  const eyedropperMode = activeTool === 'eyedropper';
   const drawMode = activeTool === 'draw' || wallMode || rectMode || polygonMode;
+
+  // Auto-Tour Cinematic Playback across Saved Camera Scenes
+  useEffect(() => {
+    if (!isAutoTouring || savedScenes.length < 2) {
+      if (isAutoTouring) setIsAutoTouring(false);
+      return;
+    }
+    let idx = 0;
+    goToCameraScene(savedScenes[0].id);
+    const timer = window.setInterval(() => {
+      idx = (idx + 1) % savedScenes.length;
+      goToCameraScene(savedScenes[idx].id);
+    }, 3800);
+    return () => window.clearInterval(timer);
+  }, [isAutoTouring, savedScenes, goToCameraScene]);
 
   const snapPt = (xMm: number, zMm: number): [number, number, number] => [
     Math.round(xMm / snapMm) * snapMm,
@@ -681,6 +747,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <span>Salvar Cena</span>
           </button>
 
+          {savedScenes.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => setIsAutoTouring((v) => !v)}
+              title="Reproduzir Tour Automático entre Cenas"
+              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold shadow-sm transition-all ${
+                isAutoTouring
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#0F3D3E] text-white hover:bg-[#0B2F30]'
+              }`}
+            >
+              {isAutoTouring ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              <span>{isAutoTouring ? 'Parar' : 'Tour'}</span>
+            </button>
+          )}
+
           {savedScenes.map((sc) => (
             <div
               key={sc.id}
@@ -707,6 +789,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       )}
       {/* Contextual Active Mode Pill (Top-Center — only appears when Drawing, Measuring, or Stress FEA) */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
+        {eyedropperMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>Conta-Gotas (I): clique em qualquer peça para capturar sua cor</span>
+            <button
+              type="button"
+              onClick={() => setTool('select')}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {paintMode && (
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span
@@ -1156,6 +1251,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
               <button
                 type="button"
+                onClick={toggleScaleFigure}
+                title="Boneco de Referência Humana (1,75m — estilo SketchUp)"
+                className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
+                  showScaleFigure
+                    ? 'bg-slate-100 text-[#0F3D3E]'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                }`}
+              >
+                <User className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleGrid}
                 title="Mostrar/ocultar Grid"
                 className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
@@ -1453,6 +1561,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
+        {showScaleFigure && !cinemaMode && (
+          <ArchitecturalScaleFigure
+            position={[-(widthM / 2 + 0.95), 0, Math.max(0.9, config.depthMm * MM_TO_M * 0.4)]}
+          />
+        )}
+
         <group ref={sceneGroupRef}>
           {allElements.map((el) => {
             const explodeOffsetMm: [number, number, number] =
@@ -1479,9 +1593,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 measureMode={measureMode}
                 drawMode={drawMode}
                 paintMode={paintMode}
+                eyedropperMode={eyedropperMode}
                 clippingPlanes={clippingPlanes}
                 onSelect={toggleSelectId}
                 onPaint={(id) => paintElement(id)}
+                onSampleColor={(id) => sampleColorFromElement(id)}
                 onMeasureClick={addMeasurePoint}
                 onDraggingChange={setIsDraggingGizmo}
                 onCommitTransform={transformElement}

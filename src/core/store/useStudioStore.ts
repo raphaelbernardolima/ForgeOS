@@ -7,6 +7,7 @@
 
 import { create } from 'zustand';
 import {
+  CAD_MATERIALS,
   DEFAULT_MODEL_CONFIG,
   METAL_PROFILES,
   SHOWROOM_TEMPLATES,
@@ -33,6 +34,7 @@ export type StudioTool =
   | 'rect'
   | 'polygon'
   | 'paint'
+  | 'eyedropper'
   | 'move'
   | 'extrude'
   | 'rotate'
@@ -88,6 +90,7 @@ export interface StudioState {
   snapMm: number;
   showDimensions: boolean;
   showGrid: boolean;
+  showScaleFigure: boolean;
   wireframeMode: boolean;
 
   // 3D Tape Measure, Draw Start & Free Polygon Draft Points (millimeters)
@@ -127,6 +130,7 @@ export interface StudioState {
   setSnapMm: (mm: number) => void;
   toggleDimensions: () => void;
   toggleGrid: () => void;
+  toggleScaleFigure: () => void;
   toggleWireframe: () => void;
   toggleLayerVisibility: (layer: SceneLayerId) => void;
   addMeasurePoint: (pointMm: [number, number, number]) => void;
@@ -169,8 +173,10 @@ export interface StudioState {
   ) => void;
   addArchitecturalLight: () => void;
   paintElement: (id: string, hex?: string, finish?: SurfaceFinish) => void;
+  sampleColorFromElement: (id: string) => string | null;
   clearElementCustomColor: (id: string) => void;
   alignSelectedToFloor: () => void;
+  alignSelectedElements: (mode: 'center-x' | 'center-z' | 'floor' | 'stack-y') => void;
   cutOpeningWithSelected: () => boolean;
   unlockAllParametricElements: () => void;
   duplicateSelectedElement: () => void;
@@ -296,6 +302,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     snapMm: 50,
     showDimensions: true,
     showGrid: true,
+    showScaleFigure: true,
     wireframeMode: false,
 
     measurePoints: [],
@@ -399,6 +406,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     setSnapMm: (snapMm) => set({ snapMm }),
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
+    toggleScaleFigure: () => set((s) => ({ showScaleFigure: !s.showScaleFigure })),
     toggleWireframe: () =>
       set((s) => {
         const nextWf = !s.wireframeMode;
@@ -768,6 +776,22 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
 
+    sampleColorFromElement: (id) => {
+      const { parametricElements, customElements } = get();
+      const target =
+        customElements.find((e) => e.id === id) ??
+        parametricElements.find((e) => e.id === id);
+      if (!target) return null;
+      const sampledHex = target.customColorHex ?? CAD_MATERIALS[target.material].colorHex;
+      const sampledFinish = target.surfaceFinish ?? 'satin';
+      set({
+        activePaintColorHex: sampledHex,
+        activePaintFinish: sampledFinish,
+        activeTool: 'paint',
+      });
+      return sampledHex;
+    },
+
     clearElementCustomColor: (id) => {
       const pool = resolveEditablePool(id);
       const idx = pool.customElements.findIndex((e) => e.id === id);
@@ -806,6 +830,53 @@ export const useStudioStore = create<StudioState>((set, get) => {
             }
           : el,
       );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    alignSelectedElements: (mode) => {
+      const { selectedIds } = get();
+      if (selectedIds.length === 0) return;
+      const pool = resolveEditablePool(selectedIds[0]);
+      const targets = pool.customElements.filter((e) => selectedIds.includes(e.id));
+      if (targets.length === 0) return;
+
+      const history = pushHistory();
+      const avgX = Math.round(
+        targets.reduce((acc, el) => acc + el.positionMm[0], 0) / targets.length,
+      );
+      const avgZ = Math.round(
+        targets.reduce((acc, el) => acc + el.positionMm[2], 0) / targets.length,
+      );
+
+      let stackCursorY = 0;
+      const updatedMap = new Map<string, [number, number, number]>();
+
+      for (const el of targets) {
+        const [x, y, z] = el.positionMm;
+        if (mode === 'center-x') {
+          updatedMap.set(el.id, [avgX, y, z]);
+        } else if (mode === 'center-z') {
+          updatedMap.set(el.id, [x, y, avgZ]);
+        } else if (mode === 'floor') {
+          updatedMap.set(el.id, [x, Math.round(el.sizeMm[1] / 2), z]);
+        } else if (mode === 'stack-y') {
+          const nextY = Math.round(stackCursorY + el.sizeMm[1] / 2);
+          stackCursorY += el.sizeMm[1];
+          updatedMap.set(el.id, [avgX, nextY, avgZ]);
+        }
+      }
+
+      const nextCustom = pool.customElements.map((el) => {
+        const nextPos = updatedMap.get(el.id);
+        return nextPos ? { ...el, positionMm: nextPos } : el;
+      });
+
       persistSnapshot({ config: pool.config, customElements: nextCustom });
       set({
         ...history,

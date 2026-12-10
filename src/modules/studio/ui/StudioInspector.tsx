@@ -85,6 +85,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     setSelectedId,
     groupSelectedElements,
     ungroupSelectedElements,
+    alignSelectedElements,
     addArchitecturalLight,
     setActivePaint,
     setRenderMode,
@@ -174,29 +175,61 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </section>
         )}
 
-        {/* Multi-Selection Group Pill */}
+        {/* Multi-Selection Group & Alignment Card */}
         {selectedIds.length >= 2 && (
-          <section className="flex items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 px-3.5 py-2.5">
-            <span className="text-xs font-bold text-[#0F3D3E]">
-              {selectedIds.length} peças selecionadas
-            </span>
-            <div className="flex items-center gap-1.5">
+          <section className="space-y-2 rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#0F3D3E]">
+                {selectedIds.length} peças selecionadas
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={groupSelectedElements}
+                  title="Agrupar seleção (Ctrl+G)"
+                  className="flex items-center gap-1 rounded-lg bg-[#0F3D3E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+                >
+                  <Group className="h-3.5 w-3.5" />
+                  Agrupar
+                </button>
+                <button
+                  type="button"
+                  onClick={ungroupSelectedElements}
+                  title="Desagrupar (Ctrl+Shift+G)"
+                  className="rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:border-[#0F3D3E]"
+                >
+                  <Ungroup className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
               <button
                 type="button"
-                onClick={groupSelectedElements}
-                title="Agrupar seleção (Ctrl+G)"
-                className="flex items-center gap-1 rounded-lg bg-[#0F3D3E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+                onClick={() => alignSelectedElements('center-x')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
               >
-                <Group className="h-3.5 w-3.5" />
-                Agrupar
+                Alinhar X
               </button>
               <button
                 type="button"
-                onClick={ungroupSelectedElements}
-                title="Desagrupar (Ctrl+Shift+G)"
-                className="rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:border-[#0F3D3E]"
+                onClick={() => alignSelectedElements('center-z')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
               >
-                <Ungroup className="h-3.5 w-3.5" />
+                Alinhar Z
+              </button>
+              <button
+                type="button"
+                onClick={() => alignSelectedElements('floor')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Piso Y=0
+              </button>
+              <button
+                type="button"
+                onClick={() => alignSelectedElements('stack-y')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Empilhar
               </button>
             </div>
           </section>

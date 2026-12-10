@@ -25,10 +25,12 @@ import {
   RotateCcw,
   RotateCw,
   ScanLine,
+  Spline,
   Sparkles,
   Square,
   Undo2,
   Upload,
+  Waves,
 } from 'lucide-react';
 import {
   DISPLAY_UNITS,
@@ -156,6 +158,7 @@ export const CadStudioWorkspace: React.FC = () => {
     runCopilotPrompt,
     addFreeformElement,
     duplicateSelectedElement,
+    duplicateAboveSelected,
     deleteSelectedElement,
     resetScene,
     undo,
@@ -235,6 +238,8 @@ export const CadStudioWorkspace: React.FC = () => {
         w: 'wall',
         r: 'rect',
         c: 'circle',
+        a: 'arc',
+        u: 'sweep',
         g: 'polygon',
         k: 'paint',
         i: 'eyedropper',
@@ -263,6 +268,12 @@ export const CadStudioWorkspace: React.FC = () => {
         if (selectedId) {
           focusSelectedElement();
           flashToast('Câmera focada na peça (F)');
+        }
+      } else if (e.shiftKey && key === 'd') {
+        e.preventDefault();
+        if (selectedId) {
+          duplicateAboveSelected();
+          flashToast('Peça duplicada exatamente no topo (Shift+D)');
         }
       } else if (key === 'o') {
         if (selectedId) {
@@ -300,6 +311,7 @@ export const CadStudioWorkspace: React.FC = () => {
     hideElement,
     unhideAllElements,
     offsetSelectedElement,
+    duplicateAboveSelected,
   ]);
 
   const getVisibleElements = () =>
@@ -758,6 +770,24 @@ export const CadStudioWorkspace: React.FC = () => {
               </FloatingToolButton>
 
               <FloatingToolButton
+                active={activeTool === 'arc'}
+                label="Parede Curva / Arco 3-Cliques"
+                shortcut="A"
+                onClick={() => setTool('arc')}
+              >
+                <Waves className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
+                active={activeTool === 'sweep'}
+                label="Follow Me / Tubo por Caminho"
+                shortcut="U"
+                onClick={() => setTool('sweep')}
+              >
+                <Spline className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
                 active={activeTool === 'polygon'}
                 label="Polígono 2D Livre → 3D"
                 shortcut="G"
@@ -899,6 +929,8 @@ export const CadStudioWorkspace: React.FC = () => {
                   { id: 'draw', icon: <Pencil className="h-4 w-4" />, label: 'Perfil' },
                   { id: 'rect', icon: <Square className="h-4 w-4" />, label: 'Retângulo' },
                   { id: 'circle', icon: <Circle className="h-4 w-4" />, label: 'Círculo' },
+                  { id: 'arc', icon: <Waves className="h-4 w-4" />, label: 'Arco Curvo' },
+                  { id: 'sweep', icon: <Spline className="h-4 w-4" />, label: 'Follow Me' },
                   { id: 'polygon', icon: <Pentagon className="h-4 w-4" />, label: 'Polígono' },
                   { id: 'paint', icon: <PaintBucket className="h-4 w-4" />, label: 'Pintar' },
                   { id: 'move', icon: <Move className="h-4 w-4" />, label: 'Mover' },
@@ -966,6 +998,10 @@ export const CadStudioWorkspace: React.FC = () => {
               'Retângulo 3D (R) · 2 cliques no piso para criar laje/bloco · Snap magnético em vértices · Esc cancela'}
             {activeTool === 'circle' &&
               'Círculo 3D (C) · 1º clique: centro · 2º clique: raio (ou digite ex: 1.5m no VCB + Enter) · Esc cancela'}
+            {activeTool === 'arc' &&
+              'Parede Curva / Arco (A) · 1º clique início · 2º clique fim · 3º clique curvatura ao vivo · Esc cancela'}
+            {activeTool === 'sweep' &&
+              'Follow Me / Tubo (U) · Clique nos pontos do caminho e clique em "Gerar Tubo / Corrimão" · Esc cancela'}
             {activeTool === 'polygon' &&
               'Polígono 2D → 3D (G) · Clique nos vértices e feche no ponto inicial para extrudar em 3D'}
             {activeTool === 'paint' &&

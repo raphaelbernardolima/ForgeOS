@@ -54,6 +54,8 @@ export interface CadElement3D {
   polygonPointsMm?: [number, number][];
   /** Optional group ID linking multiple elements (Ctrl+G) */
   groupId?: string;
+  /** Optional SketchUp Component ID: editing size/color/material syncs ALL instances live */
+  componentId?: string;
   /** Marks element as an architectural light fixture emitting real Three.js light */
   isLightSource?: boolean;
   lightColorHex?: string;

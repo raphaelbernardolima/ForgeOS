@@ -160,4 +160,62 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().customElements.length).toBe(5);
     expect(useStudioStore.getState().customElements[4].name).toContain('Espelho X');
   });
+
+  it('moves all grouped siblings together when translating a grouped element', () => {
+    useStudioStore.getState().addFreeformElement('box');
+    useStudioStore.getState().addFreeformElement('box');
+    const [a, b] = useStudioStore.getState().customElements;
+    useStudioStore.getState().setSelectedId(a.id);
+    useStudioStore.getState().toggleSelectId(b.id, true);
+    useStudioStore.getState().groupSelectedElements();
+
+    const beforeA = [...useStudioStore.getState().customElements[0].positionMm];
+    const beforeB = [...useStudioStore.getState().customElements[1].positionMm];
+
+    useStudioStore.getState().transformElement(a.id, {
+      positionMm: [beforeA[0] + 500, beforeA[1], beforeA[2] - 200],
+    });
+
+    const afterB = useStudioStore.getState().customElements[1].positionMm;
+    expect(afterB[0]).toBe(beforeB[0] + 500);
+    expect(afterB[2]).toBe(beforeB[2] - 200);
+  });
+
+  it('supports Instanced Components (live color & size sync), Offset (O), Hide/Isolate (H), and Smart Camera (F / Shift+Z)', () => {
+    useStudioStore.getState().addFreeformElement('box');
+    const base = useStudioStore.getState().customElements[0];
+
+    // Make Component & instantiate
+    useStudioStore.getState().makeComponentFromSelected();
+    const compId = useStudioStore.getState().customElements[0].componentId;
+    expect(compId).toBeTruthy();
+
+    useStudioStore.getState().instantiateComponent();
+    expect(useStudioStore.getState().customElements.length).toBe(2);
+
+    // Paint one instance → both instances sync color
+    useStudioStore.getState().paintElement(base.id, '#89CFF0', 'glossy');
+    expect(useStudioStore.getState().customElements[0].customColorHex).toBe('#89CFF0');
+    expect(useStudioStore.getState().customElements[1].customColorHex).toBe('#89CFF0');
+
+    // Offset (O) creates a smaller inset copy
+    useStudioStore.getState().setSelectedId(base.id);
+    useStudioStore.getState().offsetSelectedElement(80);
+    expect(useStudioStore.getState().customElements.length).toBe(3);
+    expect(useStudioStore.getState().customElements[2].sizeMm[0]).toBe(base.sizeMm[0] - 160);
+
+    // Hide / Isolate / Unhide All
+    useStudioStore.getState().hideElement(base.id);
+    expect(useStudioStore.getState().hiddenElementIds).toContain(base.id);
+    useStudioStore.getState().unhideAllElements();
+    expect(useStudioStore.getState().hiddenElementIds.length).toBe(0);
+
+    // Smart Camera Focus (F) & Zoom Extents (Shift+Z)
+    useStudioStore.getState().setSelectedId(base.id);
+    useStudioStore.getState().focusSelectedElement();
+    expect(useStudioStore.getState().pendingCameraTarget).not.toBeNull();
+
+    useStudioStore.getState().zoomExtents();
+    expect(useStudioStore.getState().pendingCameraTarget).not.toBeNull();
+  });
 });

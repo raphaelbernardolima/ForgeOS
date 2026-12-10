@@ -123,6 +123,7 @@ export const CadStudioWorkspace: React.FC = () => {
     activeProfileType,
     snapMm,
     cinemaMode,
+    selectedId,
     past,
     future,
     setTool,
@@ -130,6 +131,11 @@ export const CadStudioWorkspace: React.FC = () => {
     setSelectedId,
     groupSelectedElements,
     ungroupSelectedElements,
+    focusSelectedElement,
+    zoomExtents,
+    hideElement,
+    unhideAllElements,
+    offsetSelectedElement,
     addImportedModel,
     setSnapMm,
     setTemplate,
@@ -226,6 +232,29 @@ export const CadStudioWorkspace: React.FC = () => {
       };
       if (e.key === '?') {
         setShortcutsOpen((prev) => !prev);
+      } else if (e.shiftKey && key === 'z') {
+        e.preventDefault();
+        zoomExtents();
+        flashToast('Enquadrado toda a cena (Shift+Z)');
+      } else if (e.shiftKey && key === 'h') {
+        e.preventDefault();
+        unhideAllElements();
+        flashToast('Peças ocultas restauradas');
+      } else if (key === 'h') {
+        if (selectedId) {
+          hideElement(selectedId);
+          flashToast('Peça ocultada · Shift+H mostra');
+        }
+      } else if (key === 'f') {
+        if (selectedId) {
+          focusSelectedElement();
+          flashToast('Câmera focada na peça (F)');
+        }
+      } else if (key === 'o') {
+        if (selectedId) {
+          offsetSelectedElement(80);
+          flashToast('Offset 80 mm criado (O)');
+        }
       } else if (toolMap[key]) {
         setTool(toolMap[key]);
       } else if (key === 'b') {
@@ -241,6 +270,7 @@ export const CadStudioWorkspace: React.FC = () => {
   }, [
     cinemaMode,
     activeTool,
+    selectedId,
     toggleCinemaMode,
     setTool,
     setSelectedId,
@@ -249,6 +279,13 @@ export const CadStudioWorkspace: React.FC = () => {
     duplicateSelectedElement,
     deleteSelectedElement,
     addFreeformElement,
+    groupSelectedElements,
+    ungroupSelectedElements,
+    focusSelectedElement,
+    zoomExtents,
+    hideElement,
+    unhideAllElements,
+    offsetSelectedElement,
   ]);
 
   const getVisibleElements = () =>
@@ -754,6 +791,42 @@ export const CadStudioWorkspace: React.FC = () => {
             </nav>
           )}
 
+          {/* Compact Mobile Horizontal Tool Strip (visible on tablets/phones < lg) */}
+          {!cinemaMode && (
+            <nav
+              aria-label="Ferramentas CAD Mobile"
+              className="absolute bottom-3 left-1/2 z-20 flex max-w-[94%] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-2xl border border-slate-200/90 bg-white/95 p-1 shadow-xl backdrop-blur-md lg:hidden"
+            >
+              {(
+                [
+                  { id: 'select', icon: <MousePointer2 className="h-4 w-4" />, label: 'Selecionar' },
+                  { id: 'wall', icon: <BrickWall className="h-4 w-4" />, label: 'Parede' },
+                  { id: 'draw', icon: <Pencil className="h-4 w-4" />, label: 'Perfil' },
+                  { id: 'rect', icon: <Square className="h-4 w-4" />, label: 'Retângulo' },
+                  { id: 'polygon', icon: <Pentagon className="h-4 w-4" />, label: 'Polígono' },
+                  { id: 'paint', icon: <PaintBucket className="h-4 w-4" />, label: 'Pintar' },
+                  { id: 'move', icon: <Move className="h-4 w-4" />, label: 'Mover' },
+                  { id: 'extrude', icon: <Maximize2 className="h-4 w-4" />, label: 'Push/Pull' },
+                  { id: 'rotate', icon: <RotateCw className="h-4 w-4" />, label: 'Girar' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTool(item.id)}
+                  title={item.label}
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all ${
+                    activeTool === item.id
+                      ? 'bg-[#0F3D3E] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {item.icon}
+                </button>
+              ))}
+            </nav>
+          )}
+
           <Viewport3D
             canvasContainerRef={viewportContainerRef}
             sceneGroupRef={sceneGroupRef}
@@ -773,6 +846,37 @@ export const CadStudioWorkspace: React.FC = () => {
           />
         )}
       </div>
+
+      {/* Subtle SketchUp Pro Dynamic Status Hint Bar (24px) */}
+      {!cinemaMode && (
+        <footer className="hidden h-6 shrink-0 items-center justify-between border-t border-slate-200/90 bg-white px-4 font-mono text-[10px] text-slate-500 sm:flex">
+          <span className="truncate">
+            {activeTool === 'select' &&
+              'Selecionar (V) · Clique: selecionar · Shift+Click: multi · Botão Direito: menu 3D · F: focar · Shift+Z: enquadrar tudo'}
+            {(activeTool === 'draw' || activeTool === 'wall') &&
+              'Desenho 3D · Snap magnético ativo (140mm) · Setas → / ← travam eixo X / Z · Digite mm no VCB + Enter · Esc cancela'}
+            {activeTool === 'rect' &&
+              'Retângulo 3D (R) · 2 cliques no piso para criar laje/bloco · Snap magnético em vértices · Esc cancela'}
+            {activeTool === 'polygon' &&
+              'Polígono 2D → 3D (G) · Clique nos vértices e feche no ponto inicial (ou pressione Enter) para extrudar'}
+            {activeTool === 'paint' &&
+              'Balde de Tinta (K) · Clique em qualquer peça 3D para aplicar a cor/acabamento selecionado'}
+            {activeTool === 'eyedropper' &&
+              'Conta-Gotas (I) · Clique em qualquer peça 3D para capturar a cor e ativar o Balde de Tinta'}
+            {activeTool === 'move' &&
+              'Mover (M) · Arraste as setas do Gizmo 3D (grupos se movem juntos!) · O: offset · H: ocultar'}
+            {activeTool === 'extrude' &&
+              'Push / Pull (P) · Arraste as alças para esticar a peça · Componentes sincronizam automaticamente'}
+            {activeTool === 'rotate' &&
+              'Rotacionar (Q) · Arraste os anéis do Gizmo 3D (snap 15°) · Botão Direito para +90° rápido'}
+            {activeTool === 'measure' &&
+              'Trena 3D (T) · Clique em 2 pontos com snap magnético para medir distância exata em milímetros'}
+          </span>
+          <span className="ml-4 shrink-0 text-slate-400">
+            Grid {snapMm}mm · ? Atalhos
+          </span>
+        </footer>
+      )}
 
       {/* Modals */}
       <CutOptimizerModal

@@ -41,7 +41,10 @@ import {
   computeMeasure3D,
   getProceduralPbrTextures,
   getProfile2DPolygonMm,
+  snapPoint3D,
+  type AxisLock,
   type CadElement3D,
+  type SnapKind,
 } from '@/engine';
 import {
   useStudioStore,
@@ -52,6 +55,7 @@ import {
 } from '@/core/store/useStudioStore';
 import { SceneCameraController } from './SceneCameraController';
 import { ImportedModelMesh } from './ImportedModelMesh';
+import { ContextMenu3D, type ContextMenuState } from './ContextMenu3D';
 
 const MM_TO_M = 0.001;
 const M_TO_MM = 1000;
@@ -148,6 +152,7 @@ interface CadMeshProps {
   eyedropperMode: boolean;
   clippingPlanes: THREE.Plane[];
   onSelect: (id: string, multi: boolean) => void;
+  onContextMenu: (id: string, name: string, clientX: number, clientY: number) => void;
   onPaint: (id: string) => void;
   onSampleColor: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
@@ -178,6 +183,7 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   eyedropperMode,
   clippingPlanes,
   onSelect,
+  onContextMenu,
   onPaint,
   onSampleColor,
   onMeasureClick,
@@ -332,6 +338,11 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       castShadow={!isGlassOrWater}
       receiveShadow
       onClick={handleClick}
+      onContextMenu={(e) => {
+        e.stopPropagation();
+        e.nativeEvent.preventDefault();
+        onContextMenu(element.id, element.name, e.nativeEvent.clientX, e.nativeEvent.clientY);
+      }}
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
@@ -510,6 +521,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [isAutoTouring, setIsAutoTouring] = useState(false);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
+  const [hoverSnapKind, setHoverSnapKind] = useState<SnapKind>('grid');
+  const [axisLock, setAxisLock] = useState<AxisLock>('none');
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [vcbInput, setVcbInput] = useState('');
   const [activePopover, setActivePopover] = useState<'sun' | 'cut' | 'explode' | null>(null);
 
@@ -518,6 +532,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     parametricElements,
     customElements,
     hiddenLayers,
+    hiddenElementIds,
     activeTool,
     activePaintColorHex,
     renderMode,
@@ -532,6 +547,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     setLightingMood,
     paintElement,
     sampleColorFromElement,
+    hideElement,
+    isolateElement,
+    unhideAllElements,
+    focusSelectedElement,
+    duplicateSelectedElement,
+    instantiateComponent,
+    offsetSelectedElement,
+    alignSelectedToFloor,
+    cutOpeningWithSelected,
+    deleteSelectedElement,
     cameraPreset,
     setCameraPreset,
     showDimensions,
@@ -578,9 +603,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const allElements = useMemo(
     () =>
       [...parametricElements, ...customElements].filter(
-        (el) => el.visible && !hiddenLayers[el.layer],
+        (el) => el.visible && !hiddenLayers[el.layer] && !hiddenElementIds.includes(el.id),
       ),
-    [parametricElements, customElements, hiddenLayers],
+    [parametricElements, customElements, hiddenLayers, hiddenElementIds],
   );
 
   const structuralReport = useMemo(() => {
@@ -639,11 +664,58 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return () => window.clearInterval(timer);
   }, [isAutoTouring, savedScenes, goToCameraScene]);
 
-  const snapPt = (xMm: number, zMm: number): [number, number, number] => [
-    Math.round(xMm / snapMm) * snapMm,
-    40,
-    Math.round(zMm / snapMm) * snapMm,
-  ];
+  const snapPt = (xMm: number, zMm: number) =>
+    snapPoint3D(
+      [xMm, 40, zMm],
+      allElements,
+      snapMm,
+      axisLock,
+      drawStartPointMm,
+    );
+
+  // SketchUp Arrow-Key Axis Inference Lock while drawing (ArrowRight = X Red, ArrowLeft = Z Blue)
+  useEffect(() => {
+    if (!drawMode) {
+      setAxisLock('none');
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setAxisLock((prev) => (prev === 'x' ? 'none' : 'x'));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setAxisLock((prev) => (prev === 'z' ? 'none' : 'z'));
+      } else if (e.key === 'Escape') {
+        setAxisLock('none');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawMode]);
+
+  const handleContextAction = (action: string, elementId: string) => {
+    setSelectedId(elementId);
+    if (action === 'move') setTool('move');
+    else if (action === 'extrude') setTool('extrude');
+    else if (action === 'paint') setTool('paint');
+    else if (action === 'rotate90') {
+      const target = allElements.find((e) => e.id === elementId);
+      if (target) {
+        const nextRot: [number, number, number] = [...target.rotationRad];
+        nextRot[1] += Math.PI / 2;
+        transformElement(elementId, { rotationRad: nextRot });
+      }
+    } else if (action === 'offset') offsetSelectedElement(80);
+    else if (action === 'csg') cutOpeningWithSelected();
+    else if (action === 'component') instantiateComponent();
+    else if (action === 'duplicate') duplicateSelectedElement();
+    else if (action === 'floor') alignSelectedToFloor();
+    else if (action === 'focus') focusSelectedElement();
+    else if (action === 'hide') hideElement(elementId);
+    else if (action === 'isolate') isolateElement(elementId);
+    else if (action === 'delete') deleteSelectedElement();
+  };
 
   const handleVcbSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -760,6 +832,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             >
               {isAutoTouring ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
               <span>{isAutoTouring ? 'Parar' : 'Tour'}</span>
+            </button>
+          )}
+
+          {hiddenElementIds.length > 0 && (
+            <button
+              type="button"
+              onClick={unhideAllElements}
+              className="rounded-full bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm hover:bg-amber-600"
+            >
+              {hiddenElementIds.length} oculta{hiddenElementIds.length > 1 ? 's' : ''} · Mostrar (Shift+H)
             </button>
           )}
 
@@ -1425,17 +1507,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             position={[0, 0.003, 0]}
             onPointerMove={(e) => {
               if (!drawMode) return;
-              setDrawHoverPtMm(snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM));
+              const snapped = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
+              setDrawHoverPtMm(snapped.pointMm);
+              setHoverSnapKind(snapped.snapKind);
             }}
             onClick={(e) => {
               e.stopPropagation();
               if (measureMode) {
                 addMeasurePoint([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM]);
               } else if (polygonMode) {
-                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
                 addPolygonVertex([pt[0], pt[2]]);
               } else if (drawMode) {
-                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
                 if (!drawStartPointMm) {
                   setDrawStartPoint(pt);
                 } else {
@@ -1443,6 +1527,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   else if (wallMode) addDrawnWall(drawStartPointMm, pt);
                   else addDrawnBeam(drawStartPointMm, pt);
                   setDrawHoverPtMm(null);
+                  setAxisLock('none');
                 }
               }
             }}
@@ -1450,6 +1535,39 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <planeGeometry args={[30, 30]} />
             <meshBasicMaterial transparent opacity={0} />
           </mesh>
+        )}
+
+        {/* Magnetic Vertex Snap Indicator Dot (SketchUp Inference!) */}
+        {drawMode && drawHoverPtMm && hoverSnapKind === 'vertex' && (
+          <mesh
+            position={[
+              drawHoverPtMm[0] * MM_TO_M,
+              0.08,
+              drawHoverPtMm[2] * MM_TO_M,
+            ]}
+          >
+            <sphereGeometry args={[0.075, 16, 16]} />
+            <meshBasicMaterial color="#10B981" />
+          </mesh>
+        )}
+
+        {/* Axis Lock Inference Guide Line (Red = X, Blue = Z) */}
+        {drawMode && drawStartPointMm && axisLock !== 'none' && (
+          <Line
+            points={
+              axisLock === 'x'
+                ? [
+                    [-12, 0.06, drawStartPointMm[2] * MM_TO_M],
+                    [12, 0.06, drawStartPointMm[2] * MM_TO_M],
+                  ]
+                : [
+                    [drawStartPointMm[0] * MM_TO_M, 0.06, -12],
+                    [drawStartPointMm[0] * MM_TO_M, 0.06, 12],
+                  ]
+            }
+            color={axisLock === 'x' ? '#DC2626' : '#2563EB'}
+            lineWidth={2}
+          />
         )}
 
         {/* Live Polygon Draft Preview */}
@@ -1596,6 +1714,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 eyedropperMode={eyedropperMode}
                 clippingPlanes={clippingPlanes}
                 onSelect={toggleSelectId}
+                onContextMenu={(id, name, x, y) => setContextMenu({ elementId: id, elementName: name, x, y })}
                 onPaint={(id) => paintElement(id)}
                 onSampleColor={(id) => sampleColorFromElement(id)}
                 onMeasureClick={addMeasurePoint}
@@ -1685,6 +1804,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </GizmoHelper>
         )}
       </Canvas>
+
+      {/* Right-Click 3D Context Menu (SketchUp / Figma style) */}
+      <ContextMenu3D
+        menu={contextMenu}
+        onClose={() => setContextMenu(null)}
+        onAction={handleContextAction}
+      />
     </div>
   );
 };

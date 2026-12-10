@@ -75,6 +75,7 @@ export interface StudioState {
   parametricElements: CadElement3D[];
   customElements: CadElement3D[];
   hiddenLayers: Record<SceneLayerId, boolean>;
+  hiddenElementIds: string[];
 
   // Interactive CAD tools & viewport state
   activeTool: StudioTool;
@@ -133,6 +134,11 @@ export interface StudioState {
   toggleScaleFigure: () => void;
   toggleWireframe: () => void;
   toggleLayerVisibility: (layer: SceneLayerId) => void;
+  hideElement: (id: string) => void;
+  isolateElement: (id: string) => void;
+  unhideAllElements: () => void;
+  focusSelectedElement: () => void;
+  zoomExtents: () => void;
   addMeasurePoint: (pointMm: [number, number, number]) => void;
   clearMeasure: () => void;
   setDrawStartPoint: (pt: [number, number, number] | null) => void;
@@ -180,6 +186,9 @@ export interface StudioState {
   cutOpeningWithSelected: () => boolean;
   unlockAllParametricElements: () => void;
   duplicateSelectedElement: () => void;
+  makeComponentFromSelected: () => void;
+  instantiateComponent: () => void;
+  offsetSelectedElement: (insetMm?: number) => void;
   arraySelectedElement: (count: number, axis: 0 | 1 | 2, spacingMm: number) => void;
   mirrorSelectedElement: (axis: 'x' | 'z') => void;
   transformElement: (
@@ -288,6 +297,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       hardware: false,
       custom: false,
     },
+    hiddenElementIds: [],
 
     activeTool: 'select',
     activeProfileType: 'metalon-square',
@@ -416,6 +426,92 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set((s) => ({
         hiddenLayers: { ...s.hiddenLayers, [layer]: !s.hiddenLayers[layer] },
       })),
+
+    hideElement: (id) =>
+      set((s) => ({
+        hiddenElementIds: s.hiddenElementIds.includes(id)
+          ? s.hiddenElementIds
+          : [...s.hiddenElementIds, id],
+        selectedId: s.selectedId === id ? null : s.selectedId,
+        selectedIds: s.selectedIds.filter((x) => x !== id),
+      })),
+
+    isolateElement: (id) =>
+      set((s) => {
+        const allIds = [...s.parametricElements, ...s.customElements].map((e) => e.id);
+        return {
+          hiddenElementIds: allIds.filter((x) => x !== id),
+          selectedId: id,
+          selectedIds: [id],
+        };
+      }),
+
+    unhideAllElements: () => set({ hiddenElementIds: [] }),
+
+    focusSelectedElement: () => {
+      const { selectedId, parametricElements, customElements } = get();
+      if (!selectedId) {
+        get().zoomExtents();
+        return;
+      }
+      const el =
+        customElements.find((e) => e.id === selectedId) ??
+        parametricElements.find((e) => e.id === selectedId);
+      if (!el) return;
+
+      const cx = el.positionMm[0] * 0.001;
+      const cy = el.positionMm[1] * 0.001;
+      const cz = el.positionMm[2] * 0.001;
+      const radius = Math.max(el.sizeMm[0], el.sizeMm[1], el.sizeMm[2]) * 0.001;
+      const dist = Math.max(1.8, radius * 2.1);
+
+      set({
+        pendingCameraTarget: {
+          pos: [cx + dist * 0.72, cy + dist * 0.55, cz + dist * 0.82],
+          target: [cx, cy, cz],
+        },
+      });
+    },
+
+    zoomExtents: () => {
+      const { parametricElements, customElements, hiddenLayers, hiddenElementIds } = get();
+      const visible = [...parametricElements, ...customElements].filter(
+        (e) => e.visible && !hiddenLayers[e.layer] && !hiddenElementIds.includes(e.id),
+      );
+      if (visible.length === 0) {
+        set({ pendingCameraTarget: { pos: [5.5, 3.6, 6.8], target: [0, 1.3, 0] } });
+        return;
+      }
+
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+
+      for (const el of visible) {
+        minX = Math.min(minX, el.positionMm[0] - el.sizeMm[0] / 2);
+        maxX = Math.max(maxX, el.positionMm[0] + el.sizeMm[0] / 2);
+        minY = Math.min(minY, el.positionMm[1] - el.sizeMm[1] / 2);
+        maxY = Math.max(maxY, el.positionMm[1] + el.sizeMm[1] / 2);
+        minZ = Math.min(minZ, el.positionMm[2] - el.sizeMm[2] / 2);
+        maxZ = Math.max(maxZ, el.positionMm[2] + el.sizeMm[2] / 2);
+      }
+
+      const cx = ((minX + maxX) / 2) * 0.001;
+      const cy = ((minY + maxY) / 2) * 0.001;
+      const cz = ((minZ + maxZ) / 2) * 0.001;
+      const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ) * 0.001;
+      const dist = Math.max(3.2, span * 1.15);
+
+      set({
+        pendingCameraTarget: {
+          pos: [cx + dist * 0.75, cy + dist * 0.55, cz + dist * 0.88],
+          target: [cx, cy, cz],
+        },
+      });
+    },
 
     addMeasurePoint: (pointMm) =>
       set((s) => {
@@ -763,9 +859,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const idx = pool.customElements.findIndex((e) => e.id === id);
       if (idx === -1) return;
 
+      const targetCompId = pool.customElements[idx].componentId;
       const history = pushHistory();
       const nextCustom = pool.customElements.map((el, i) =>
-        i === idx ? { ...el, customColorHex: colorHex, surfaceFinish: surfFinish } : el,
+        i === idx || (targetCompId && el.componentId === targetCompId)
+          ? { ...el, customColorHex: colorHex, surfaceFinish: surfFinish }
+          : el,
       );
       persistSnapshot({ config: pool.config, customElements: nextCustom });
       set({
@@ -1135,6 +1234,107 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...history,
         customElements: nextCustom,
         selectedId: clone.id,
+        selectedIds: [clone.id],
+        activeTool: 'move',
+      });
+    },
+
+    makeComponentFromSelected: () => {
+      const { selectedId } = get();
+      if (!selectedId) return;
+      const pool = resolveEditablePool(selectedId);
+      const target = pool.customElements.find((e) => e.id === selectedId);
+      if (!target || target.componentId) return;
+
+      const history = pushHistory();
+      const compId = `comp-${Date.now()}`;
+      const nextCustom = pool.customElements.map((el) =>
+        el.id === selectedId
+          ? { ...el, componentId: compId, name: `${el.name} [Comp.]` }
+          : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    instantiateComponent: () => {
+      const { selectedId, snapMm } = get();
+      if (!selectedId) return;
+      const pool = resolveEditablePool(selectedId);
+      const source = pool.customElements.find((e) => e.id === selectedId);
+      if (!source) return;
+
+      const history = pushHistory();
+      const compId = source.componentId ?? `comp-${Date.now()}`;
+      const step = Math.max(200, snapMm * 4);
+      const updatedExisting = pool.customElements.map((el) =>
+        el.id === source.id && !el.componentId ? { ...el, componentId: compId } : el,
+      );
+      const instance: CadElement3D = {
+        ...source,
+        id: `inst-${Date.now()}`,
+        componentId: compId,
+        groupId: undefined,
+        name: `${source.name.replace(' [Comp.]', '')} (Inst.)`,
+        positionMm: [source.positionMm[0] + step, source.positionMm[1], source.positionMm[2]],
+        sizeMm: [...source.sizeMm],
+        rotationRad: [...source.rotationRad],
+        isParametric: false,
+        locked: false,
+      };
+      const nextCustom = [...updatedExisting, instance];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+        selectedId: instance.id,
+        selectedIds: [instance.id],
+        activeTool: 'move',
+      });
+    },
+
+    offsetSelectedElement: (insetMm = 80) => {
+      const { selectedId } = get();
+      if (!selectedId) return;
+      const pool = resolveEditablePool(selectedId);
+      const source = pool.customElements.find((e) => e.id === selectedId);
+      if (!source) return;
+
+      const inset = Math.max(20, insetMm);
+      const [w, h, d] = source.sizeMm;
+      const newW = Math.max(40, w - inset * 2);
+      const newD = Math.max(40, d - inset * 2);
+      const newH = Math.max(30, h + 20);
+
+      const history = pushHistory();
+      const offsetEl: CadElement3D = {
+        ...source,
+        id: `offset-${Date.now()}`,
+        name: `${source.name} (Offset ${inset}mm)`,
+        groupId: undefined,
+        componentId: undefined,
+        positionMm: [source.positionMm[0], source.positionMm[1] + 15, source.positionMm[2]],
+        sizeMm: [Math.round(newW), Math.round(newH), Math.round(newD)],
+        rotationRad: [...source.rotationRad],
+        isParametric: false,
+        locked: false,
+      };
+      const nextCustom = [...pool.customElements, offsetEl];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+        selectedId: offsetEl.id,
+        selectedIds: [offsetEl.id],
         activeTool: 'move',
       });
     },
@@ -1226,35 +1426,62 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const idx = pool.customElements.findIndex((e) => e.id === id);
       if (idx === -1 || pool.customElements[idx].locked) return;
 
+      const target = pool.customElements[idx];
+      const targetGroupId = target.groupId;
+      const targetCompId = target.componentId;
+
+      const nextSize: [number, number, number] = patch.sizeMm
+        ? [
+            Math.max(10, Math.round(patch.sizeMm[0])),
+            Math.max(10, Math.round(patch.sizeMm[1])),
+            Math.max(10, Math.round(patch.sizeMm[2])),
+          ]
+        : target.sizeMm;
+
+      const nextPos: [number, number, number] = patch.positionMm
+        ? [
+            Math.round(patch.positionMm[0]),
+            Math.max(nextSize[1] / 2, Math.round(patch.positionMm[1])),
+            Math.round(patch.positionMm[2]),
+          ]
+        : target.positionMm;
+
+      const dx = nextPos[0] - target.positionMm[0];
+      const dy = nextPos[1] - target.positionMm[1];
+      const dz = nextPos[2] - target.positionMm[2];
+      const hasMove = dx !== 0 || dy !== 0 || dz !== 0;
+
       const history = pushHistory();
       const nextCustom = pool.customElements.map((el, i) => {
-        if (i !== idx) return el;
-        const nextSize: [number, number, number] = patch.sizeMm
-          ? [
-              Math.max(10, Math.round(patch.sizeMm[0])),
-              Math.max(10, Math.round(patch.sizeMm[1])),
-              Math.max(10, Math.round(patch.sizeMm[2])),
-            ]
-          : el.sizeMm;
-
-        const nextPos: [number, number, number] = patch.positionMm
-          ? [
-              Math.round(patch.positionMm[0]),
-              Math.max(nextSize[1] / 2, Math.round(patch.positionMm[1])),
-              Math.round(patch.positionMm[2]),
-            ]
-          : el.positionMm;
-
-        const nextRot: [number, number, number] = patch.rotationRad
-          ? [...patch.rotationRad]
-          : el.rotationRad;
-
-        return {
-          ...el,
-          positionMm: nextPos,
-          sizeMm: nextSize,
-          rotationRad: nextRot,
-        };
+        if (i === idx) {
+          return {
+            ...el,
+            positionMm: nextPos,
+            sizeMm: nextSize,
+            rotationRad: patch.rotationRad
+              ? ([...patch.rotationRad] as [number, number, number])
+              : el.rotationRad,
+          };
+        }
+        // Move all siblings in the same Group together!
+        if (targetGroupId && el.groupId === targetGroupId && hasMove && !el.locked) {
+          return {
+            ...el,
+            positionMm: [
+              Math.round(el.positionMm[0] + dx),
+              Math.max(el.sizeMm[1] / 2, Math.round(el.positionMm[1] + dy)),
+              Math.round(el.positionMm[2] + dz),
+            ] as [number, number, number],
+          };
+        }
+        // Sync size live across all SketchUp Component instances!
+        if (targetCompId && el.componentId === targetCompId && patch.sizeMm) {
+          return {
+            ...el,
+            sizeMm: [...nextSize] as [number, number, number],
+          };
+        }
+        return el;
       });
 
       persistSnapshot({ config: pool.config, customElements: nextCustom });
@@ -1271,9 +1498,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const idx = pool.customElements.findIndex((e) => e.id === id);
       if (idx === -1) return;
 
+      const targetCompId = pool.customElements[idx].componentId;
       const history = pushHistory();
       const nextCustom = pool.customElements.map((el, i) =>
-        i === idx ? { ...el, material, customColorHex: undefined, surfaceFinish: undefined } : el,
+        i === idx || (targetCompId && el.componentId === targetCompId)
+          ? { ...el, material, customColorHex: undefined, surfaceFinish: undefined }
+          : el,
       );
       persistSnapshot({ config: pool.config, customElements: nextCustom });
       set({

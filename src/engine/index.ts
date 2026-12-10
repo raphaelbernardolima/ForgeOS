@@ -118,3 +118,10 @@ export {
   elementsIntersect3D,
   cutOpeningInWall,
 } from './cad3d/csgCutout';
+
+export {
+  snapPoint3D,
+  type AxisLock,
+  type SnapKind,
+  type SnapResult3D,
+} from './cad3d/snapping';

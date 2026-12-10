@@ -3,6 +3,7 @@ import {
   ArrowDownToLine,
   Box,
   Circle,
+  Component,
   Copy,
   Cylinder,
   Eye,
@@ -20,6 +21,7 @@ import {
   Scissors,
   ShieldCheck,
   Sliders,
+  SquareDashed,
   Trash2,
   Triangle,
   Ungroup,
@@ -107,6 +109,10 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     toggleElementLock,
     renameElement,
     deleteSelectedElement,
+    offsetSelectedElement,
+    makeComponentFromSelected,
+    instantiateComponent,
+    hideElement,
   } = useStudioStore();
 
   const allElements = useMemo(
@@ -240,9 +246,17 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           <section className="space-y-3 rounded-xl border border-[#0F3D3E]/25 bg-[#0F3D3E]/[0.04] p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <span className="inline-flex items-center rounded-full bg-[#0F3D3E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E]">
-                  Editável · {formatWeightKg(computeElementMassKg(selectedElement))}
-                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="inline-flex items-center rounded-full bg-[#0F3D3E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E]">
+                    Editável · {formatWeightKg(computeElementMassKg(selectedElement))}
+                  </span>
+                  {selectedElement.componentId && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[9px] font-bold text-indigo-800">
+                      <Component className="h-2.5 w-2.5" />
+                      Componente ({allElements.filter((e) => e.componentId === selectedElement.componentId).length}x)
+                    </span>
+                  )}
+                </div>
                 <input
                   type="text"
                   value={selectedElement.name}
@@ -281,6 +295,14 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 </button>
                 <button
                   type="button"
+                  onClick={() => hideElement(selectedElement.id)}
+                  title="Ocultar peça (H)"
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs hover:border-[#0F3D3E]"
+                >
+                  <EyeOff className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={deleteSelectedElement}
                   title="Excluir (Del)"
                   className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 shadow-2xs hover:bg-red-50"
@@ -288,6 +310,38 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
+            </div>
+
+            {/* SketchUp Pro Actions: Offset (O) & Instanced Components */}
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => offsetSelectedElement(80)}
+                title="Criar borda interna paralela de 80mm (Atalho: O)"
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+              >
+                <SquareDashed className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                Offset (O)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedElement.componentId) {
+                    instantiateComponent();
+                  } else {
+                    makeComponentFromSelected();
+                  }
+                }}
+                title={
+                  selectedElement.componentId
+                    ? 'Criar nova instância sincronizada deste componente'
+                    : 'Transformar em Componente Instanciado (editar 1 atualiza todos)'
+                }
+                className="flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1.5 text-[11px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100"
+              >
+                <Component className="h-3.5 w-3.5" />
+                {selectedElement.componentId ? '+ Instância' : 'Componente'}
+              </button>
             </div>
 
             {/* Direct Numeric Size (L / H / P in mm) */}

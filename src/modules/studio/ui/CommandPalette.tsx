@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CornerDownLeft, Sparkles, X } from 'lucide-react';
+import { CornerDownLeft, Search, X } from 'lucide-react';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -53,22 +53,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         className="w-full max-w-xl border border-slate-300 bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Prompt Input */}
+        {/* Command Input */}
         <form onSubmit={handleSubmit} className="flex items-center border-b border-slate-200 px-4 py-3.5">
-          <Sparkles className="mr-3 h-4 w-4 shrink-0 text-[#0F3D3E]" />
+          <Search className="mr-3 h-4 w-4 shrink-0 text-slate-500" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder='Forge Copilot 3D: ex. "pergolado 5x3m corten" ou "sala 5x4m concreto"...'
+            placeholder='Comandos rápidos: ex. "pergolado 5x3m corten" ou "sala 5x4m concreto"...'
             className="w-full bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:text-slate-400"
           />
           <button
             type="submit"
-            className="ml-2 flex items-center gap-1 bg-[#0F3D3E] px-2.5 py-1 font-mono text-[10px] font-semibold text-white hover:bg-[#0B2F30]"
+            className="ml-2 flex items-center gap-1 rounded-lg bg-[#0F3D3E] px-2.5 py-1 font-mono text-[10px] font-semibold text-white hover:bg-[#0B2F30]"
           >
-            Gerar
+            Executar
             <CornerDownLeft className="h-3 w-3" />
           </button>
           <button
@@ -83,7 +83,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         {/* Quick Examples */}
         <div className="p-4">
           <p className="mb-2.5 font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Exemplos Text-to-3D Instantâneos (clique para gerar)
+            Ações & Modelos Rápidos (clique para executar)
           </p>
           <div className="flex flex-wrap gap-1.5">
             {EXAMPLE_PROMPTS.map((prompt) => (

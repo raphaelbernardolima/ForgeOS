@@ -50,6 +50,7 @@ import {
   snapPoint3D,
   type AxisLock,
   type CadElement3D,
+  type DisplayUnit,
   type SnapKind,
 } from '@/engine';
 import {
@@ -372,6 +373,7 @@ interface CadMeshProps {
   explodeOffsetMm: [number, number, number];
   gizmoMode: 'translate' | 'scale' | 'rotate' | null;
   snapMm: number;
+  displayUnit: DisplayUnit;
   measureMode: boolean;
   drawMode: boolean;
   paintMode: boolean;
@@ -391,6 +393,14 @@ interface CadMeshProps {
       rotationRad?: [number, number, number];
     },
   ) => void;
+  onAltClone: (
+    id: string,
+    patch: {
+      positionMm: [number, number, number];
+      sizeMm: [number, number, number];
+      rotationRad: [number, number, number];
+    },
+  ) => void;
 }
 
 const CadMesh: React.FC<CadMeshProps> = React.memo(({
@@ -403,6 +413,7 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   explodeOffsetMm,
   gizmoMode,
   snapMm,
+  displayUnit,
   measureMode,
   drawMode,
   paintMode,
@@ -415,9 +426,12 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   onMeasureClick,
   onDraggingChange,
   onCommitTransform,
+  onAltClone,
 }) => {
   const meshRef = useRef<THREE.Mesh | null>(null);
+  const altHeldRef = useRef(false);
   const [hovered, setHovered] = useState(false);
+  const [liveHudText, setLiveHudText] = useState<string | null>(null);
   const mat = CAD_MATERIALS[element.material];
   const extrudedGeometry = useProfileGeometry(element);
   const pbrTextures = useMemo(
@@ -533,6 +547,46 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
 
   const showGizmo = isPrimarySelected && !element.locked && gizmoMode !== null;
 
+  useEffect(() => {
+    if (!showGizmo) return;
+    const onDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') altHeldRef.current = true;
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') altHeldRef.current = false;
+    };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [showGizmo]);
+
+  const handleGizmoChange = () => {
+    const mesh = meshRef.current;
+    if (!mesh || !gizmoMode) return;
+    if (gizmoMode === 'translate') {
+      const dx = Math.round(mesh.position.x * M_TO_MM - element.positionMm[0]);
+      const dy = Math.round(mesh.position.y * M_TO_MM - element.positionMm[1]);
+      const dz = Math.round(mesh.position.z * M_TO_MM - element.positionMm[2]);
+      const tag = altHeldRef.current ? ' · Clonar (Alt)' : '';
+      setLiveHudText(
+        `Δ ${formatLength(dx, displayUnit)} · ${formatLength(dy, displayUnit)} · ${formatLength(dz, displayUnit)}${tag}`,
+      );
+    } else if (gizmoMode === 'scale') {
+      const nw = Math.max(20, element.sizeMm[0] * Math.abs(mesh.scale.x));
+      const nh = Math.max(20, element.sizeMm[1] * Math.abs(mesh.scale.y));
+      const nd = Math.max(20, element.sizeMm[2] * Math.abs(mesh.scale.z));
+      setLiveHudText(
+        `${formatLength(nw, displayUnit)} × ${formatLength(nh, displayUnit)} × ${formatLength(nd, displayUnit)}`,
+      );
+    } else if (gizmoMode === 'rotate') {
+      const ry = Math.round((mesh.rotation.y * 180) / Math.PI);
+      setLiveHudText(`RY ${ry}°`);
+    }
+  };
+
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (drawMode) return;
@@ -553,6 +607,7 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
 
   const handleMouseUp = () => {
     onDraggingChange(false);
+    setLiveHudText(null);
     const mesh = meshRef.current;
     if (!mesh) return;
 
@@ -573,11 +628,20 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
     ];
 
     mesh.scale.set(1, 1, 1);
-    onCommitTransform(element.id, {
-      positionMm: nextPosMm,
-      sizeMm: nextSizeMm,
-      rotationRad: nextRot,
-    });
+    if (altHeldRef.current && gizmoMode === 'translate') {
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      onAltClone(element.id, {
+        positionMm: nextPosMm,
+        sizeMm: nextSizeMm,
+        rotationRad: nextRot,
+      });
+    } else {
+      onCommitTransform(element.id, {
+        positionMm: nextPosMm,
+        sizeMm: nextSizeMm,
+        rotationRad: nextRot,
+      });
+    }
   };
 
   const renderGeometry = () => {
@@ -723,7 +787,14 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       {showCrispEdges && (
         <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
       )}
-      {element.calloutNote && (
+      {liveHudText && (
+        <Html position={[0, size[1] / 2 + 0.32, 0]} center>
+          <div className="pointer-events-none whitespace-nowrap rounded-lg bg-slate-900/95 px-2.5 py-1 font-mono text-[11px] font-semibold text-white shadow-xl">
+            {liveHudText}
+          </div>
+        </Html>
+      )}
+      {element.calloutNote && !liveHudText && (
         <Html position={[0, size[1] / 2 + 0.35, 0]} center distanceFactor={8}>
           <div className="pointer-events-none flex flex-col items-center">
             <span className="whitespace-nowrap rounded-lg border border-[#0F3D3E]/30 bg-white/95 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E] shadow-md">
@@ -779,6 +850,7 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
         rotationSnap={Math.PI / 12}
         scaleSnap={0.05}
         onMouseDown={() => onDraggingChange(true)}
+        onObjectChange={handleGizmoChange}
         onMouseUp={handleMouseUp}
       >
         {meshNode}
@@ -915,6 +987,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     unhideAllElements,
     focusSelectedElement,
     duplicateSelectedElement,
+    duplicateElementAt,
     instantiateComponent,
     offsetSelectedElement,
     alignSelectedToFloor,
@@ -930,6 +1003,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     showDimensions,
     showGrid,
     showScaleFigure,
+    showCenterOfGravity,
+    structuralLoads,
     toggleDimensions,
     toggleGrid,
     toggleScaleFigure,
@@ -987,9 +1062,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   );
 
   const structuralReport = useMemo(() => {
-    if (renderMode !== 'stress') return null;
-    return analyzeStructure(allElements);
-  }, [renderMode, allElements]);
+    if (renderMode !== 'stress' && !showCenterOfGravity) return null;
+    return analyzeStructure(allElements, structuralLoads);
+  }, [renderMode, showCenterOfGravity, allElements, structuralLoads]);
 
   const sceneCenterMm = useMemo<[number, number, number]>(() => {
     if (allElements.length === 0) return [0, 1000, 0];
@@ -1498,7 +1573,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {structuralReport && !cinemaMode && (
+        {structuralReport && renderMode === 'stress' && !cinemaMode && (
           <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-2 text-xs shadow-lg backdrop-blur-md">
             <div className="flex items-center gap-1.5">
               {structuralReport.overallStatus === 'safe' ? (
@@ -1699,7 +1774,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 title="Alternar Projeção Perspectiva ↔ Paralela (Ortogonal)"
                 className={`ml-0.5 rounded-xl px-2 py-1.5 font-mono text-[10px] font-bold transition-all ${
                   cameraProjection === 'orthographic'
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                    ? 'bg-[#0F3D3E] text-white shadow-xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
@@ -2364,6 +2439,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
+        {showCenterOfGravity && structuralReport && !cinemaMode && (
+          <group
+            position={[
+              structuralReport.centerOfGravityMm[0] * MM_TO_M,
+              structuralReport.centerOfGravityMm[1] * MM_TO_M,
+              structuralReport.centerOfGravityMm[2] * MM_TO_M,
+            ]}
+          >
+            <mesh>
+              <sphereGeometry args={[0.11, 20, 20]} />
+              <meshStandardMaterial color="#F59E0B" emissive="#D97706" emissiveIntensity={0.6} />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.16, 0.21, 32]} />
+              <meshBasicMaterial color="#F59E0B" side={THREE.DoubleSide} />
+            </mesh>
+            <Html position={[0, 0.28, 0]} center distanceFactor={8}>
+              <div className="pointer-events-none whitespace-nowrap rounded-full border border-amber-400 bg-amber-950/90 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200 shadow-lg">
+                CoG · {structuralReport.totalMassKg} kg · {structuralReport.totalVerticalLoadKn} kN
+              </div>
+            </Html>
+          </group>
+        )}
+
         {showScaleFigure && !cinemaMode && (
           <ArchitecturalScaleFigure
             position={[-(widthM / 2 + 0.95), 0, Math.max(0.9, config.depthMm * MM_TO_M * 0.4)]}
@@ -2393,6 +2492,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 explodeOffsetMm={explodeOffsetMm}
                 gizmoMode={gizmoMode}
                 snapMm={snapMm}
+                displayUnit={displayUnit}
                 measureMode={measureMode}
                 drawMode={drawMode}
                 paintMode={paintMode}
@@ -2405,6 +2505,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 onMeasureClick={addMeasurePoint}
                 onDraggingChange={setIsDraggingGizmo}
                 onCommitTransform={transformElement}
+                onAltClone={duplicateElementAt}
               />
             );
           })}

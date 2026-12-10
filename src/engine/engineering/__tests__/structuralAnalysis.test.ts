@@ -45,5 +45,53 @@ describe('Real-Time Structural Analysis Kernel (Euler-Bernoulli)', () => {
     expect(report.overallStatus).toBe('critical');
     expect(report.criticalCount).toBe(1);
     expect(report.byElementId['weak-1'].heatmapColor).toBe('#EF4444');
+    expect(report.byElementId['weak-1'].recommendation).toBeTruthy();
+  });
+
+  it('computes Euler buckling, slenderness λ, NBR 6123 wind pressure, support conditions & 3D CoG', () => {
+    const beam: CadElement3D = {
+      id: 'b-1',
+      name: 'Viga Metálica',
+      layer: 'frame',
+      positionMm: [1000, 2500, 0],
+      sizeMm: [4000, 120, 60],
+      rotationRad: [0, 0, 0],
+      material: 'carbon-steel',
+      profileType: 'metalon-rect',
+      hollowProfile: true,
+      wallThicknessMm: 3,
+      visible: true,
+      locked: false,
+      isParametric: false,
+    };
+    const col: CadElement3D = {
+      ...beam,
+      id: 'c-1',
+      name: 'Pilar Metálico',
+      positionMm: [0, 1500, 0],
+      sizeMm: [80, 3000, 80],
+      profileType: 'metalon-square',
+    };
+
+    const fixed = analyzeStructure([beam, col], {
+      liveLoadKgPerMeter: 150,
+      windSpeedMs: 30,
+      supportCondition: 'fixed-fixed',
+    });
+    const cantilever = analyzeStructure([beam, col], {
+      liveLoadKgPerMeter: 150,
+      windSpeedMs: 50,
+      supportCondition: 'cantilever',
+    });
+
+    expect(cantilever.windPressurePa).toBeGreaterThan(fixed.windPressurePa * 2);
+    expect(cantilever.byElementId['b-1'].deflectionMm).toBeGreaterThan(
+      fixed.byElementId['b-1'].deflectionMm * 10,
+    );
+    expect(fixed.byElementId['c-1'].isColumn).toBe(true);
+    expect(fixed.byElementId['c-1'].eulerBucklingKn).toBeGreaterThan(0);
+    expect(fixed.byElementId['c-1'].slendernessRatio).toBeGreaterThan(0);
+    expect(fixed.totalVerticalLoadKn).toBeGreaterThan(0);
+    expect(fixed.centerOfGravityMm[1]).toBeGreaterThan(1500);
   });
 });

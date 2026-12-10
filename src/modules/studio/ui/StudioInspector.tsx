@@ -1,13 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
   Box,
   Circle,
   Component,
   Copy,
+  Crosshair,
   Cylinder,
   Eye,
   EyeOff,
+  FileCheck2,
   FileText,
   Grid2x2,
   Group,
@@ -16,18 +19,22 @@ import {
   Lightbulb,
   Lock,
   PaintBucket,
+  PanelRightClose,
+  Plus,
   RotateCw,
   Ruler,
   Scale,
   Scissors,
+  Search,
   ShieldCheck,
   Sliders,
-  Sparkles,
   SquareDashed,
   Trash2,
   Triangle,
+  Type,
   Ungroup,
   Unlock,
+  Wind,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +47,7 @@ import {
   analyzeStructure,
   computeElementMassKg,
   computeEngineeringSummary3D,
+  detectClashes3D,
   displayToMm,
   formatLength,
   getUnitStep,
@@ -52,10 +60,12 @@ import {
   type MaterialCategory,
   type MetalProfileType,
   type SceneLayerId,
+  type SupportCondition,
 } from '@/engine';
 import { useStudioStore } from '@/core/store/useStudioStore';
 import { formatCurrencyBRL, formatLinearMeters, formatWeightKg } from '@/core/utils/formatters';
 import { SmartColorPicker } from './SmartColorPicker';
+import { InspectorAccordion } from './InspectorAccordion';
 
 const LAYER_LABELS: { id: SceneLayerId; label: string }[] = [
   { id: 'frame', label: 'Estrutura Principal' },
@@ -69,20 +79,27 @@ interface StudioInspectorProps {
   onOpenCutOptimizer: () => void;
   onOpenSheetNesting: () => void;
   onOpenBlueprint: () => void;
+  onOpenEngineeringReport: () => void;
   onOpenForgeQuote: () => void;
+  onCollapse?: () => void;
 }
 
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onOpenCutOptimizer,
   onOpenSheetNesting,
   onOpenBlueprint,
+  onOpenEngineeringReport,
   onOpenForgeQuote,
+  onCollapse,
 }) => {
   const [tab, setTab] = useState<'design' | 'build' | 'parts' | 'engineering'>('design');
   const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
   const [catalogCategory, setCatalogCategory] = useState<CatalogItemCategory>('house');
   const [arrayCount, setArrayCount] = useState(4);
   const [arraySpacingMm, setArraySpacingMm] = useState(150);
+  const [showText3dForm, setShowText3dForm] = useState(false);
+  const [text3dDraft, setText3dDraft] = useState('FORGEOS');
+  const [outlinerQuery, setOutlinerQuery] = useState('');
   const textureInputRef = useRef<HTMLInputElement | null>(null);
   const floorplanInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -91,7 +108,10 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     parametricElements,
     customElements,
     hiddenLayers,
+    hiddenElementIds,
     floorplanUnderlay,
+    structuralLoads,
+    showCenterOfGravity,
     activeTool,
     displayUnit,
     activePaintColorHex,
@@ -99,6 +119,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     selectedId,
     selectedIds,
     setSelectedId,
+    focusSelectedElement,
+    updateStructuralLoads,
+    toggleCenterOfGravity,
     setTemplate,
     groupSelectedElements,
     ungroupSelectedElements,
@@ -142,6 +165,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     makeComponentFromSelected,
     instantiateComponent,
     hideElement,
+    toggleElementHidden,
   } = useStudioStore();
 
   const allElements = useMemo(
@@ -157,7 +181,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const summary = useMemo(() => computeEngineeringSummary3D(visibleElements), [visibleElements]);
   const cut1D = useMemo(() => optimizeCutPlan(visibleElements), [visibleElements]);
   const nest2D = useMemo(() => optimizeSheetNesting2D(visibleElements), [visibleElements]);
-  const stress = useMemo(() => analyzeStructure(visibleElements), [visibleElements]);
+  const stress = useMemo(
+    () => analyzeStructure(visibleElements, structuralLoads),
+    [visibleElements, structuralLoads],
+  );
+  const clashes = useMemo(() => detectClashes3D(visibleElements), [visibleElements]);
 
   const selectedElement = useMemo(
     () => allElements.find((el) => el.id === selectedId) ?? null,
@@ -166,9 +194,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
   return (
     <aside className="flex h-full w-full flex-col border-l border-slate-200/90 bg-white lg:w-[348px] lg:shrink-0">
-      {/* Segmented Control Tabs (Apple / Linear style) */}
-      <div className="shrink-0 border-b border-slate-100 px-4 py-3">
-        <div className="grid grid-cols-4 rounded-xl bg-slate-100/90 p-1">
+      {/* Segmented Control Tabs + Collapse Toggle (Apple / Linear style) */}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-100 px-3 py-2.5">
+        <div className="grid flex-1 grid-cols-4 rounded-xl bg-slate-100/90 p-1">
           {(
             [
               { id: 'design', label: 'Design' },
@@ -191,6 +219,16 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             </button>
           ))}
         </div>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="Recolher Painel (Tab)"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <PanelRightClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Scrollable Body */}
@@ -278,7 +316,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     type="button"
                     onClick={() => runBooleanOp('subtract')}
                     title="Subtrair Peça B da Peça A (Perfurar / Entalhar)"
-                    className="rounded-lg bg-red-600 py-1 font-bold text-white hover:bg-red-700"
+                    className="rounded-lg border border-slate-300 bg-white py-1 font-semibold text-slate-800 hover:border-red-500 hover:text-red-600"
                   >
                     Subtrair
                   </button>
@@ -286,7 +324,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     type="button"
                     onClick={() => runBooleanOp('intersect')}
                     title="Manter apenas o volume onde A e B se cruzam"
-                    className="rounded-lg bg-indigo-600 py-1 font-bold text-white hover:bg-indigo-700"
+                    className="rounded-lg border border-slate-300 bg-white py-1 font-semibold text-slate-800 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                   >
                     Interseção
                   </button>
@@ -294,7 +332,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     type="button"
                     onClick={() => runBooleanOp('union')}
                     title="Fundir A e B em um único sólido"
-                    className="rounded-lg bg-[#0F3D3E] py-1 font-bold text-white hover:bg-[#0B2F30]"
+                    className="rounded-lg bg-[#0F3D3E] py-1 font-semibold text-white hover:bg-[#0B2F30]"
                   >
                     Unir
                   </button>
@@ -304,19 +342,19 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </section>
         )}
 
-        {/* Full SketchUp Direct Transform & Color Card (Works on 100% of Scene Elements!) */}
+        {/* Selected Element Inspector — Clean Figma/Shapr3D Collapsible Accordions */}
         {selectedElement && (
-          <section className="space-y-3 rounded-xl border border-[#0F3D3E]/25 bg-[#0F3D3E]/[0.04] p-3.5">
+          <section className="space-y-2.5 rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1">
-                  <span className="inline-flex items-center rounded-full bg-[#0F3D3E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E]">
-                    Editável · {formatWeightKg(computeElementMassKg(selectedElement))}
+                  <span className="inline-flex items-center rounded bg-slate-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                    {formatWeightKg(computeElementMassKg(selectedElement))}
                   </span>
                   {selectedElement.componentId && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 font-mono text-[9px] font-bold text-indigo-800">
+                    <span className="inline-flex items-center gap-1 rounded bg-[#0F3D3E]/10 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#0F3D3E]">
                       <Component className="h-2.5 w-2.5" />
-                      Componente ({allElements.filter((e) => e.componentId === selectedElement.componentId).length}x)
+                      {allElements.filter((e) => e.componentId === selectedElement.componentId).length}×
                     </span>
                   )}
                 </div>
@@ -332,7 +370,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   type="button"
                   onClick={() => cutOpeningWithSelected()}
                   title="Recortar vão (porta/janela) na parede que encosta nesta peça (CSG)"
-                  className="rounded-lg border border-[#0F3D3E]/30 bg-[#E6F0F0] p-1.5 text-[#0F3D3E] shadow-2xs transition-colors hover:bg-[#0F3D3E] hover:text-white"
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   <Scissors className="h-3.5 w-3.5" />
                 </button>
@@ -368,44 +406,54 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   type="button"
                   onClick={deleteSelectedElement}
                   title="Excluir (Del)"
-                  className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 shadow-2xs hover:bg-red-50"
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 shadow-2xs hover:border-red-300 hover:bg-red-50 hover:text-red-600"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* SketchUp Pro Actions: Offset (O) & Instanced Components */}
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => offsetSelectedElement(80)}
-                title="Criar borda interna paralela de 80mm (Atalho: O)"
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
-              >
-                <SquareDashed className="h-3.5 w-3.5 text-[#0F3D3E]" />
-                Offset (O)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (selectedElement.componentId) {
-                    instantiateComponent();
-                  } else {
-                    makeComponentFromSelected();
-                  }
-                }}
-                title={
-                  selectedElement.componentId
-                    ? 'Criar nova instância sincronizada deste componente'
-                    : 'Transformar em Componente Instanciado (editar 1 atualiza todos)'
-                }
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1.5 text-[11px] font-semibold text-indigo-800 transition-colors hover:bg-indigo-100"
-              >
-                <Component className="h-3.5 w-3.5" />
-                {selectedElement.componentId ? '+ Instância' : 'Componente'}
-              </button>
-            </div>
+            {/* Sandbox Smoove Terrain Sculpting Controls (Contextual — only shown for Terrain) */}
+            {selectedElement.shapeType === 'terrain' && (
+              <div className="rounded-lg border border-slate-200 bg-white p-2">
+                <p className="mb-1.5 font-mono text-[10px] font-bold uppercase text-slate-600">
+                  Esculpir Terreno (Sandbox)
+                </p>
+                <div className="grid grid-cols-4 gap-1 text-[10px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => sculptTerrain(selectedElement.id, 'hill', 280)}
+                    className="rounded border border-slate-200 bg-slate-50 py-1 text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  >
+                    + Colina
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sculptTerrain(selectedElement.id, 'valley', 280)}
+                    className="rounded border border-slate-200 bg-slate-50 py-1 text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  >
+                    - Vale
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sculptTerrain(selectedElement.id, 'flatten')}
+                    className="rounded border border-slate-200 bg-slate-50 py-1 text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  >
+                    Aplanar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sculptTerrain(selectedElement.id, 'random', 360)}
+                    className="rounded border border-slate-200 bg-slate-50 py-1 text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  >
+                    Orgânico
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Accordion 1: Geometria & Bevel (Open by default) */}
+            <InspectorAccordion title="Geometria & Bevel" badge={displayUnit} defaultOpen>
 
             {/* Direct Numeric Size (L / H / P in active displayUnit) */}
             <div>
@@ -555,9 +603,13 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 className="mt-1.5 h-1.5 w-full cursor-pointer accent-[#0F3D3E]"
               />
             </div>
+            </InspectorAccordion>
 
-            {/* Smart Color Picker (PT-BR names + #HEX + PBR Finish) */}
-            <div className="border-t border-[#0F3D3E]/10 pt-3">
+            {/* Accordion 2: Aparência, Cor & Textura (Collapsed by default) */}
+            <InspectorAccordion
+              title="Aparência & Textura"
+              badge={selectedElement.customTextureUrl ? 'Foto' : CAD_MATERIALS[selectedElement.material].shortLabel}
+            >
               <SmartColorPicker
                 colorHex={
                   selectedElement.customColorHex ?? CAD_MATERIALS[selectedElement.material].colorHex
@@ -570,10 +622,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     : undefined
                 }
               />
-            </div>
 
-            {/* Per-Part Profile & PBR Material */}
-            <div className="space-y-2 border-t border-[#0F3D3E]/10 pt-3">
               <select
                 value={selectedElement.profileType ?? 'metalon-square'}
                 onChange={(e) =>
@@ -608,10 +657,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
 
-            {/* Custom Photo / Texture Upload (Any Image → 3D Surface!) */}
-            <div className="space-y-2 border-t border-[#0F3D3E]/10 pt-3">
               <input
                 ref={textureInputRef}
                 type="file"
@@ -636,7 +682,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   onClick={() => textureInputRef.current?.click()}
                   className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <ImagePlus className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  <ImagePlus className="h-3.5 w-3.5 text-slate-500" />
                   {selectedElement.customTextureUrl ? 'Trocar Foto / Textura' : 'Aplicar Foto / Textura'}
                 </button>
                 {selectedElement.customTextureUrl && (
@@ -644,7 +690,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     type="button"
                     onClick={() => setElementCustomTexture(selectedElement.id, undefined)}
                     title="Remover foto/textura"
-                    className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 hover:bg-red-50"
+                    className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:border-red-300 hover:text-red-600"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -673,10 +719,10 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   </span>
                 </div>
               )}
-            </div>
+            </InspectorAccordion>
 
-            {/* Array Linear, Radial Circular & Mirror X / Z */}
-            <div className="space-y-1.5 border-t border-[#0F3D3E]/10 pt-2.5">
+            {/* Accordion 3: Repetição, Offset & Espelho */}
+            <InspectorAccordion title="Repetição & Modificadores">
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
@@ -711,69 +757,57 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   type="button"
                   onClick={() => radialArraySelectedElement(Math.max(3, arrayCount), 1400, 360)}
                   title="Criar Array Radial Circular 360°"
-                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   Radial
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => offsetSelectedElement(80)}
+                  title="Criar borda interna paralela de 80mm (Atalho: O)"
+                  className="flex items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <SquareDashed className="h-3 w-3" />
+                  Offset (O)
                 </button>
                 <button
                   type="button"
                   onClick={() => mirrorSelectedElement('x')}
-                  title="Espelhar no eixo X"
-                  className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+                  className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  X
+                  Espelhar X
                 </button>
                 <button
                   type="button"
                   onClick={() => mirrorSelectedElement('z')}
-                  title="Espelhar no eixo Z"
-                  className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+                  className="rounded-lg border border-slate-200 bg-white py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  Z
+                  Espelhar Z
                 </button>
               </div>
+            </InspectorAccordion>
 
-              {/* Sandbox Smoove Terrain Sculpting Controls */}
-              {selectedElement.shapeType === 'terrain' && (
-                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2">
-                  <p className="mb-1.5 font-mono text-[10px] font-bold uppercase text-emerald-800">
-                    Esculpir Terreno (Sandbox Smoove)
-                  </p>
-                  <div className="grid grid-cols-4 gap-1 text-[10px] font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => sculptTerrain(selectedElement.id, 'hill', 280)}
-                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
-                    >
-                      + Colina
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => sculptTerrain(selectedElement.id, 'valley', 280)}
-                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
-                    >
-                      - Vale
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => sculptTerrain(selectedElement.id, 'flatten')}
-                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
-                    >
-                      Aplanar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => sculptTerrain(selectedElement.id, 'random', 360)}
-                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
-                    >
-                      Orgânico
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* BIM IFC 4 Classifier & 3D Callout Annotation */}
-              <div className="grid grid-cols-2 gap-1.5 pt-1">
+            {/* Accordion 4: BIM IFC 4, Componente & Anotação 3D */}
+            <InspectorAccordion title="BIM & Componente" badge={inferIfcClass(selectedElement)}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedElement.componentId) {
+                    instantiateComponent();
+                  } else {
+                    makeComponentFromSelected();
+                  }
+                }}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+              >
+                <Component className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                {selectedElement.componentId
+                  ? 'Nova Instância Sincronizada'
+                  : 'Transformar em Componente Instanciado'}
+              </button>
+              <div className="grid grid-cols-2 gap-1.5">
                 <select
                   value={inferIfcClass(selectedElement)}
                   onChange={(e) =>
@@ -792,11 +826,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   type="text"
                   value={selectedElement.calloutNote ?? ''}
                   onChange={(e) => setElementCallout(selectedElement.id, e.target.value)}
-                  placeholder="Anotação 3D (Callout)..."
+                  placeholder="Anotação 3D..."
                   className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 outline-none focus:border-[#0F3D3E]"
                 />
               </div>
-            </div>
+            </InspectorAccordion>
           </section>
         )}
 
@@ -949,127 +983,163 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         {/* TAB 2: CONSTRUIR DO ZERO (TERRENO LIVRE + 10 FORMAS 3D + CATÁLOGO UNIVERSAL) */}
         {tab === 'build' && (
           <div className="space-y-3.5">
-            {/* 1-Click Blank Canvas Sandbox + Terrain & 3D Text */}
+            {/* 1-Click Blank Canvas Sandbox + Terrain & Inline 3D Text */}
             <div className="space-y-1.5">
               {config.template !== 'blank-canvas' && (
                 <button
                   type="button"
                   onClick={() => setTemplate('blank-canvas')}
-                  className="flex w-full items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 px-3.5 py-2 text-left transition-all hover:bg-[#0F3D3E] hover:text-white"
+                  className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-left text-slate-800 transition-all hover:border-[#0F3D3E] hover:bg-[#0F3D3E] hover:text-white"
                 >
-                  <span className="flex items-center gap-2 text-xs font-bold">
-                    <Sparkles className="h-3.5 w-3.5" />
+                  <span className="flex items-center gap-2 text-xs font-semibold">
+                    <Plus className="h-3.5 w-3.5" />
                     Terreno Livre (Começar do Zero)
                   </span>
-                  <span className="font-mono text-[10px] opacity-80">1-clique</span>
+                  <span className="font-mono text-[10px] opacity-70">Limpar</span>
                 </button>
               )}
               <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={addTerrainSandbox}
-                  className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-[11px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   + Terreno Sandbox
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const txt = window.prompt('Digite o texto do Letreiro / Placa 3D:', 'FORGEOS');
-                    if (txt !== null) addText3DElement(txt);
-                  }}
-                  className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-2.5 py-2 text-[11px] font-bold text-indigo-800 transition-colors hover:bg-indigo-100"
+                  onClick={() => setShowText3dForm((v) => !v)}
+                  className={`flex items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                    showText3dForm
+                      ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]'
+                  }`}
                 >
-                  + Texto / Placa 3D
+                  <Type className="h-3.5 w-3.5" />
+                  Texto 3D
                 </button>
               </div>
+              {showText3dForm && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addText3DElement(text3dDraft);
+                    setShowText3dForm(false);
+                  }}
+                  className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1.5"
+                >
+                  <input
+                    type="text"
+                    value={text3dDraft}
+                    onChange={(e) => setText3dDraft(e.target.value)}
+                    placeholder="Texto da placa 3D..."
+                    autoFocus
+                    className="flex-1 bg-transparent px-2 text-xs font-medium text-slate-900 outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-lg bg-[#0F3D3E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+                  >
+                    Criar
+                  </button>
+                </form>
+              )}
             </div>
 
-            {/* Freeform 3D Shapes (10 Universal Primitives + Light) */}
+            {/* Freeform 3D Shapes (10 Clean Monochrome Primitives) */}
             <div>
               <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Formas Livres 3D (Construa Qualquer Coisa)
+                Primitivas 3D
               </p>
               <div className="grid grid-cols-5 gap-1.5">
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('box')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Box className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  <Box className="h-3.5 w-3.5 text-slate-600" />
                   Bloco
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('cylinder')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Cylinder className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  <Cylinder className="h-3.5 w-3.5 text-slate-600" />
                   Cilindro
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('arch')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <span className="font-mono text-xs font-extrabold leading-3.5 text-[#0F3D3E]">∩</span>
+                  <svg className="h-3.5 w-3.5 text-slate-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M2.5 13.5V7.5a5.5 5.5 0 0 1 11 0v6h-3v-5a2.5 2.5 0 0 0-5 0v5h-3Z" />
+                  </svg>
                   Arco
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('stairs')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <span className="font-mono text-[10px] font-extrabold leading-3.5 text-[#0F3D3E]">▁▄█</span>
+                  <svg className="h-3.5 w-3.5 text-slate-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M2 13h12V3h-3v3H8v3H5v4" />
+                  </svg>
                   Escada
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('wedge')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Triangle className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  <Triangle className="h-3.5 w-3.5 text-slate-600" />
                   Telhado
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('cone')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Triangle className="h-3.5 w-3.5 fill-[#0F3D3E]/15 text-[#0F3D3E]" />
+                  <Triangle className="h-3.5 w-3.5 fill-slate-200 text-slate-600" />
                   Cone
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('sphere')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Circle className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  <Circle className="h-3.5 w-3.5 text-slate-600" />
                   Esfera
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('torus')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <span className="font-mono text-xs font-extrabold leading-3.5 text-[#0F3D3E]">◎</span>
+                  <svg className="h-3.5 w-3.5 text-slate-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <circle cx="8" cy="8" r="5.5" />
+                    <circle cx="8" cy="8" r="2.2" />
+                  </svg>
                   Anel
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('capsule')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <span className="font-mono text-xs font-extrabold leading-3.5 text-[#0F3D3E]">⬭</span>
+                  <svg className="h-3.5 w-3.5 text-slate-600" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <rect x="4.5" y="2" width="7" height="12" rx="3.5" />
+                  </svg>
                   Cápsula
                 </button>
                 <button
                   type="button"
                   onClick={addArchitecturalLight}
-                  title="Adicionar Spot de Luz Quente 2700K (brilha no Modo Noite!)"
-                  className="flex flex-col items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 py-2 text-[10px] font-semibold text-amber-800 transition-all hover:border-amber-400"
+                  title="Adicionar Spot de Luz Quente 2700K (brilha no Modo Noite)"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-medium text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                  <Lightbulb className="h-3.5 w-3.5 text-slate-600" />
                   Spot
                 </button>
               </div>
@@ -1306,67 +1376,305 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   {allElements.length}
                 </span>
               </div>
+              {/* Figma-style Layer Filter Input */}
+              <div className="mb-2 flex items-center rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1 focus-within:border-[#0F3D3E] focus-within:bg-white">
+                <Search className="mr-1.5 h-3 w-3 text-slate-400" />
+                <input
+                  type="text"
+                  value={outlinerQuery}
+                  onChange={(e) => setOutlinerQuery(e.target.value)}
+                  placeholder="Filtrar peças..."
+                  className="w-full bg-transparent text-[11px] text-slate-800 outline-none placeholder:text-slate-400"
+                />
+                {outlinerQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setOutlinerQuery('')}
+                    className="text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
               <div className="max-h-[360px] space-y-1 overflow-y-auto pr-1">
-                {allElements.map((el) => {
-                  const active = selectedId === el.id;
-                  return (
-                    <button
-                      key={el.id}
-                      type="button"
-                      onClick={() => setSelectedId(el.id)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-all ${
-                        active
-                          ? 'bg-[#0F3D3E] font-semibold text-white shadow-xs'
-                          : 'text-slate-700 hover:bg-slate-100/80'
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Box className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                        <span className="truncate">{el.name}</span>
-                      </span>
-                      <span
-                        className={`shrink-0 font-mono text-[10px] ${
-                          active ? 'text-white/80' : 'text-slate-400'
+                {allElements
+                  .filter(
+                    (el) =>
+                      !outlinerQuery.trim() ||
+                      el.name.toLowerCase().includes(outlinerQuery.trim().toLowerCase()),
+                  )
+                  .map((el) => {
+                    const active = selectedId === el.id;
+                    const isHidden = hiddenElementIds.includes(el.id);
+                    return (
+                      <div
+                        key={el.id}
+                        className={`group flex w-full items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-xs transition-all ${
+                          active
+                            ? 'bg-[#0F3D3E] font-semibold text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-100/80'
                         }`}
                       >
-                        {formatWeightKg(computeElementMassKg(el))}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(el.id)}
+                          className={`flex min-w-0 flex-1 items-center gap-1.5 text-left ${
+                            isHidden ? 'opacity-45 line-through' : ''
+                          }`}
+                        >
+                          <Box className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                          <span className="truncate">{el.name}</span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleElementHidden(el.id)}
+                            title={isHidden ? 'Mostrar peça' : 'Ocultar peça (H)'}
+                            className={`rounded p-1 transition-colors ${
+                              active
+                                ? 'text-white/75 hover:bg-white/15 hover:text-white'
+                                : isHidden
+                                  ? 'text-slate-400 hover:text-slate-800'
+                                  : 'text-slate-400 opacity-0 hover:text-slate-800 group-hover:opacity-100'
+                            }`}
+                          >
+                            {isHidden ? (
+                              <EyeOff className="h-3 w-3" />
+                            ) : (
+                              <Eye className="h-3 w-3" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleElementLock(el.id)}
+                            title={el.locked ? 'Destravar peça' : 'Travar peça'}
+                            className={`rounded p-1 transition-colors ${
+                              active
+                                ? 'text-white/75 hover:bg-white/15 hover:text-white'
+                                : el.locked
+                                  ? 'text-amber-600'
+                                  : 'text-slate-400 opacity-0 hover:text-slate-800 group-hover:opacity-100'
+                            }`}
+                          >
+                            {el.locked ? (
+                              <Lock className="h-3 w-3" />
+                            ) : (
+                              <Unlock className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             </section>
           </>
         )}
 
-        {/* TAB 3: ENGENHARIA (CLEAN ACTION CARDS) */}
+        {/* TAB 4: ENGENHARIA PRO ABNT (NBR 8800 / 6120 / 6123 + CLASH DETECTION + MEMORIAL) */}
         {tab === 'engineering' && (
           <div className="space-y-3">
-            {/* Structural Safety Card */}
+            {/* Structural Safety & Live Heatmap Card */}
             <button
               type="button"
               onClick={() => setRenderMode('stress')}
-              className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left transition-all hover:border-emerald-400 hover:shadow-xs"
+              className={`flex w-full items-center justify-between rounded-xl border p-3.5 text-left transition-all hover:shadow-xs ${
+                stress.overallStatus === 'critical'
+                  ? 'border-red-200 bg-red-50/75 hover:border-red-400'
+                  : stress.overallStatus === 'warning'
+                    ? 'border-amber-200 bg-amber-50/75 hover:border-amber-400'
+                    : 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400'
+              }`}
             >
               <div>
-                <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                  Análise Estrutural (Heatmap)
+                <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <ShieldCheck
+                    className={`h-4 w-4 ${
+                      stress.overallStatus === 'critical'
+                        ? 'text-red-600'
+                        : stress.overallStatus === 'warning'
+                          ? 'text-amber-600'
+                          : 'text-emerald-600'
+                    }`}
+                  />
+                  FEA Estrutural (NBR 8800)
                 </p>
-                <p className="mt-1 font-mono text-[11px] text-emerald-800">
-                  FS Mín {stress.minSafetyFactor}× · Flecha {stress.maxDeflectionMm} mm
+                <p className="mt-1 font-mono text-[10px] text-slate-700">
+                  FS {stress.minSafetyFactor}× · Flecha {stress.maxDeflectionMm}mm · λ {stress.maxSlenderness}
                 </p>
               </div>
-              <span className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 shadow-2xs">
-                Ver 3D
+              <span className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F3D3E] shadow-2xs">
+                Heatmap 3D
               </span>
+            </button>
+
+            {/* Live Load & Wind Scenario Controls (NBR 6120 + NBR 6123) */}
+            <section className="space-y-2.5 rounded-xl border border-slate-200/90 bg-white p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                  <Wind className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  Cargas (NBR 6120 / 6123)
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleCenterOfGravity}
+                  className={`flex items-center gap-1 rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                    showCenterOfGravity
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <Crosshair className="h-3 w-3" />
+                  CoG 3D
+                </button>
+              </div>
+
+              {/* NBR 6120 Live Load Presets */}
+              <div className="grid grid-cols-4 gap-1 font-mono text-[9.5px]">
+                {[
+                  { v: 50, label: 'Cobert.' },
+                  { v: 150, label: 'Resid.' },
+                  { v: 250, label: 'Comerc.' },
+                  { v: 400, label: 'Industr.' },
+                ].map((preset) => (
+                  <button
+                    key={preset.v}
+                    type="button"
+                    onClick={() => updateStructuralLoads({ liveLoadKgPerMeter: preset.v })}
+                    className={`rounded-lg py-1 font-bold transition-all ${
+                      structuralLoads.liveLoadKgPerMeter === preset.v
+                        ? 'bg-[#0F3D3E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* NBR 6123 Wind Speed V0 Slider */}
+              <div>
+                <div className="flex items-center justify-between font-mono text-[10px]">
+                  <span className="text-slate-500">Vento V₀ (NBR 6123)</span>
+                  <span className="font-bold text-[#0F3D3E]">
+                    {structuralLoads.windSpeedMs} m/s · {stress.windPressurePa} Pa
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={25}
+                  max={55}
+                  step={5}
+                  value={structuralLoads.windSpeedMs}
+                  onChange={(e) =>
+                    updateStructuralLoads({ windSpeedMs: Number(e.target.value) })
+                  }
+                  className="mt-1 h-1.5 w-full accent-[#0F3D3E]"
+                />
+              </div>
+
+              {/* Support Condition */}
+              <select
+                value={structuralLoads.supportCondition}
+                onChange={(e) =>
+                  updateStructuralLoads({
+                    supportCondition: e.target.value as SupportCondition,
+                  })
+                }
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] font-semibold text-slate-700 outline-none focus:border-[#0F3D3E]"
+              >
+                <option value="simply-supported">Apoio: Bi-apoiada (5wL⁴/384EI · K=1.0)</option>
+                <option value="fixed-fixed">Apoio: Bi-engastada (wL⁴/384EI · K=0.65)</option>
+                <option value="cantilever">Apoio: Em Balanço (wL⁴/8EI · K=2.0)</option>
+              </select>
+
+              {/* Global Statics & Foundation Reactions */}
+              <div className="grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2 font-mono text-[10px]">
+                <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                  <p className="text-[9px] text-slate-400">CARGA TOTAL</p>
+                  <p className="font-bold text-slate-900">{stress.totalVerticalLoadKn} kN</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                  <p className="text-[9px] text-slate-400">REAÇÃO / APOIO ({stress.supportCount}×)</p>
+                  <p className="font-bold text-[#0F3D3E]">{stress.avgSupportReactionKn} kN</p>
+                </div>
+              </div>
+            </section>
+
+            {/* 3D Clash Detection (Navisworks-style) */}
+            <section className="rounded-xl border border-slate-200/90 bg-white p-3.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                  <AlertTriangle
+                    className={`h-3.5 w-3.5 ${
+                      clashes.hardCount > 0 ? 'text-red-500' : 'text-emerald-600'
+                    }`}
+                  />
+                  Clash Detection 3D
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold ${
+                    clashes.totalClashes === 0
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {clashes.totalClashes === 0
+                    ? '0 colisões'
+                    : `${clashes.totalClashes} interferências`}
+                </span>
+              </div>
+              {clashes.clashes.length > 0 && (
+                <div className="max-h-28 space-y-1 overflow-y-auto pr-0.5">
+                  {clashes.clashes.slice(0, 6).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(c.elementAId);
+                        focusSelectedElement();
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-2 py-1 text-left text-[10px] hover:bg-amber-50"
+                    >
+                      <span className="truncate font-medium text-slate-700">
+                        {c.elementAName} × {c.elementBName}
+                      </span>
+                      <span
+                        className={`ml-1 shrink-0 font-mono text-[9px] font-bold ${
+                          c.severity === 'hard' ? 'text-red-600' : 'text-amber-600'
+                        }`}
+                      >
+                        {c.overlapVolumeCm3} cm³
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* ABNT Printable Memorial Card */}
+            <button
+              type="button"
+              onClick={onOpenEngineeringReport}
+              className="flex w-full items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/60 p-3.5 text-left transition-all hover:bg-[#0F3D3E] hover:text-white"
+            >
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold">
+                  <FileCheck2 className="h-4 w-4" />
+                  Memorial de Cálculo ABNT (PDF A4)
+                </p>
+                <p className="mt-0.5 text-[10px] opacity-80">
+                  Ix, Mmax, σ, Flambagem Euler, CoG e Colisões
+                </p>
+              </div>
+              <span className="text-xs font-bold">Gerar →</span>
             </button>
 
             {/* 1D Bar Cut Optimizer Card */}
             <button
               type="button"
               onClick={onOpenCutOptimizer}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
             >
               <div>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -1384,7 +1692,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             <button
               type="button"
               onClick={onOpenSheetNesting}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
             >
               <div>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -1402,15 +1710,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             <button
               type="button"
               onClick={onOpenBlueprint}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
             >
               <div>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                   <FileText className="h-4 w-4 text-[#0F3D3E]" />
-                  Prancha Técnica A4 (PDF)
+                  Prancha Técnica LayOut A4 (3 Vistas)
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Elevação ortográfica cotada + carimbo ABNT
+                  Frontal, Planta Baixa & Lateral + Escala ABNT
                 </p>
               </div>
               <span className="text-xs font-semibold text-[#0F3D3E]">Gerar →</span>

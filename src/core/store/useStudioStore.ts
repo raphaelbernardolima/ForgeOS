@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import {
   CAD_MATERIALS,
+  DEFAULT_LOAD_CONFIG,
   DEFAULT_MODEL_CONFIG,
   METAL_PROFILES,
   SHOWROOM_TEMPLATES,
@@ -29,6 +30,7 @@ import {
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
+  type StructuralLoadConfig,
   type SurfaceFinish,
 } from '@/engine';
 import type { BaseMaterial } from '@/core/types';
@@ -112,6 +114,8 @@ export interface StudioState {
   showDimensions: boolean;
   showGrid: boolean;
   showScaleFigure: boolean;
+  showCenterOfGravity: boolean;
+  structuralLoads: StructuralLoadConfig;
   wireframeMode: boolean;
 
   // 3D Tape Measure, Draw Start & Free Polygon Draft Points (millimeters)
@@ -158,9 +162,12 @@ export interface StudioState {
   toggleDimensions: () => void;
   toggleGrid: () => void;
   toggleScaleFigure: () => void;
+  toggleCenterOfGravity: () => void;
+  updateStructuralLoads: (patch: Partial<StructuralLoadConfig>) => void;
   toggleWireframe: () => void;
   toggleLayerVisibility: (layer: SceneLayerId) => void;
   hideElement: (id: string) => void;
+  toggleElementHidden: (id: string) => void;
   isolateElement: (id: string) => void;
   unhideAllElements: () => void;
   focusSelectedElement: () => void;
@@ -235,6 +242,14 @@ export interface StudioState {
   cutOpeningWithSelected: () => boolean;
   unlockAllParametricElements: () => void;
   duplicateSelectedElement: () => void;
+  duplicateElementAt: (
+    id: string,
+    patch: {
+      positionMm: [number, number, number];
+      sizeMm: [number, number, number];
+      rotationRad: [number, number, number];
+    },
+  ) => void;
   makeComponentFromSelected: () => void;
   instantiateComponent: () => void;
   offsetSelectedElement: (insetMm?: number) => void;
@@ -386,6 +401,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     showDimensions: true,
     showGrid: true,
     showScaleFigure: true,
+    showCenterOfGravity: false,
+    structuralLoads: DEFAULT_LOAD_CONFIG,
     wireframeMode: false,
 
     measurePoints: [],
@@ -506,6 +523,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleScaleFigure: () => set((s) => ({ showScaleFigure: !s.showScaleFigure })),
+    toggleCenterOfGravity: () => set((s) => ({ showCenterOfGravity: !s.showCenterOfGravity })),
+    updateStructuralLoads: (patch) =>
+      set((s) => ({ structuralLoads: { ...s.structuralLoads, ...patch } })),
     toggleWireframe: () =>
       set((s) => {
         const nextWf = !s.wireframeMode;
@@ -524,6 +544,17 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedId: s.selectedId === id ? null : s.selectedId,
         selectedIds: s.selectedIds.filter((x) => x !== id),
       })),
+    toggleElementHidden: (id) =>
+      set((s) => {
+        const isHidden = s.hiddenElementIds.includes(id);
+        return {
+          hiddenElementIds: isHidden
+            ? s.hiddenElementIds.filter((x) => x !== id)
+            : [...s.hiddenElementIds, id],
+          selectedId: !isHidden && s.selectedId === id ? null : s.selectedId,
+          selectedIds: !isHidden ? s.selectedIds.filter((x) => x !== id) : s.selectedIds,
+        };
+      }),
 
     isolateElement: (id) =>
       set((s) => {
@@ -1457,6 +1488,41 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ],
         sizeMm: [...src.sizeMm] as [number, number, number],
         rotationRad: [...src.rotationRad] as [number, number, number],
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...pool.customElements, clone];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+        selectedId: clone.id,
+        selectedIds: [clone.id],
+      });
+    },
+
+    duplicateElementAt: (id, patch) => {
+      const pool = resolveEditablePool(id);
+      const src = pool.customElements.find((e) => e.id === id);
+      if (!src) return;
+      const history = pushHistory();
+      const clone: CadElement3D = {
+        ...src,
+        id: `altclone-${Date.now()}`,
+        name: `${src.name} (Cópia)`,
+        positionMm: [
+          Math.round(patch.positionMm[0]),
+          Math.max(Math.round(patch.sizeMm[1] / 2), Math.round(patch.positionMm[1])),
+          Math.round(patch.positionMm[2]),
+        ],
+        sizeMm: [
+          Math.max(20, Math.round(patch.sizeMm[0])),
+          Math.max(20, Math.round(patch.sizeMm[1])),
+          Math.max(20, Math.round(patch.sizeMm[2])),
+        ],
+        rotationRad: [...patch.rotationRad] as [number, number, number],
         locked: false,
         isParametric: false,
       };

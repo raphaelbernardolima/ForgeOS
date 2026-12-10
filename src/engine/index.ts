@@ -37,12 +37,16 @@ export {
 
 export {
   DEFAULT_MODEL_CONFIG,
+  IFC_CLASS_LIST,
   buildParametricScene,
   computeElementMassKg,
   computeEngineeringSummary3D,
+  inferIfcClass,
   type CadElement3D,
   type CadShapeType,
   type CadTemplateId,
+  type IfcClassType,
+  type LathePreset,
   type SceneLayerId,
   type ParametricModelConfig,
   type EngineeringSummary3D,
@@ -118,3 +122,35 @@ export {
   elementsIntersect3D,
   cutOpeningInWall,
 } from './cad3d/csgCutout';
+
+export {
+  snapPoint3D,
+  type AxisLock,
+  type SnapKind,
+  type SnapResult3D,
+} from './cad3d/snapping';
+
+export {
+  DISPLAY_UNITS,
+  mmToDisplay,
+  displayToMm,
+  formatLength,
+  getUnitStep,
+  parseMeasurementInput,
+  type DisplayUnit,
+} from './cad3d/units';
+
+export {
+  computeBimSummary,
+  exportBimReportCsv,
+  type BimRow,
+  type BimSummary,
+} from './engineering/bimReport';
+
+export { exportElementsToObj } from './cad3d/objExporter';
+
+export {
+  encodeSceneToHash,
+  decodeSceneFromHash,
+  type SharedScenePayload,
+} from './cad3d/shareCodec';

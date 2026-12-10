@@ -1,6 +1,6 @@
-# Arquitetura Técnica — ForgeOS
+# Arquitetura Técnica — ForgeOS v2.0.0
 
-Este documento descreve a arquitetura modular do **ForgeOS**, desenhada para suportar a evolução de um simulador paramétrico 2D para um **estúdio CAD 3D próprio (estilo SketchUp)** alinhado ao design **ForgeFlow (Figma)**, mantendo os módulos operacionais (ERP) completamente desacoplados.
+Este documento descreve a arquitetura modular do **ForgeOS**, construída para operar um **Estúdio CAD 3D Universal (paridade SketchUp Pro + LayOut + BIM IFC 4)** alinhado ao design **ForgeFlow (Figma)**, mantendo os módulos operacionais (ERP) completamente desacoplados e carregados sob demanda (`React.lazy`).
 
 ---
 
@@ -9,75 +9,65 @@ Este documento descreve a arquitetura modular do **ForgeOS**, desenhada para sup
 ```mermaid
 flowchart TB
   subgraph App["App Shell (src/app)"]
-    Main["main.tsx · App.tsx"]
+    Main["main.tsx · App.tsx\nStudioErrorBoundary · Lazy ERP Shell"]
   end
 
   subgraph Modules["Feature Modules (src/modules)"]
-    Studio["Studio CAD (src/modules/studio)\nViewport 2D/3D · Inspector · Presets"]
-    ERP["ERP Operacional [Opcional] (src/modules/erp)\nOrçamentos · Produção · Estoque · Financeiro"]
-    Marketing["Showroom / Landing (src/modules/marketing)"]
+    Studio["CAD Studio 3D (src/modules/studio)\nViewport3D (R3F) · StudioInspector · ContextMenu3D\nLayOut A4 3-Vistas · ForgeScript API · Copilot Ctrl+K"]
+    ERP["ERP Operacional [Opcional / Lazy] (src/modules/erp)\nOrçamentos · Produção · Estoque · Financeiro"]
   end
 
-  subgraph Engine["Pure CAD Engine (src/engine)"]
-    Parametric["Parametric Generator\nseedParaGenes · SVG · Métricas Estruturais"]
-    Future3D["[Fase 3] 3D Scene Kernel\nGeometria · Extrusão · Snapping · Undo/Redo"]
+  subgraph Engine["Pure CAD & Engineering Engine (src/engine)"]
+    CAD3D["cad3d/\n13 Formas · Perfis · PBR Procedural · Snapping\nUnits (mm/cm/m) · CSG · GLB/STL/OBJ/DXF · ShareCodec"]
+    ENG["engineering/\nFEA NBR 8800 · Cut 1D (6m) · Nesting 2D · BIM IFC 4"]
+    AI["copilot/\nParser Determinístico Text-to-3D"]
   end
 
   subgraph Core["Core Layer (src/core)"]
-    Types["Domain Types\ncad.ts · erp.ts"]
-    Theme["Design Tokens\nForgeFlow Figma (#0F3D3E)"]
-    UI["Base UI Primitives\nButton · Badge · Toast · ConfirmDialog"]
-    Utils["Utils\nformatters.ts · friendlyErrors.ts"]
+    Store["store/useStudioStore.ts\nZustand · Undo/Redo · Groups · Components · Underlay"]
+    Types["types/ · theme/ · ui/ · utils/"]
   end
 
   subgraph Data["Data & Persistence (src/data)"]
-    Repo["Repositories\nlocalStorageRepository -> IndexedDB / .forge / Cloud"]
-    Seeds["Initial Seeds\nmockData.ts"]
+    Repo["localStorageRepository · projectsRepository (IndexedDB)"]
   end
 
   Main --> Modules
+  Studio --> Store
   Studio --> Engine
-  Studio --> Core
+  Store --> Engine
+  Store --> Repo
   ERP --> Engine
-  ERP --> Core
   ERP --> Data
-  Engine --> Types
 ```
 
 ---
 
 ## 2. Regras de Dependência (Boundary Rules)
 
-Para evitar acoplamento e regressões conforme o projeto cresce:
+Para manter velocidade de evolução sem regressões:
 
-1. **`src/engine/` não pode importar de `src/modules/` nem de `react`.**
-   - A engine recebe parâmetros geométricos puros (`DimensoesPeca`, `GenesPeca`, material) e retorna geometria, SVG/mesh e métricas estruturais (`MetricasCalculadas`).
-   - Isso garante que a mesma matemática funcione em testes unitários, Web Workers, exportadores DXF/STL e futura viewport 3D.
-2. **`src/core/` é compartilhado, mas sem regras de negócio de módulo.**
-   - Contém apenas tipos, tokens visuais (`FORGE_TOKENS`), componentes atômicos de UI e utilitários puros.
-3. **`src/modules/erp/` é plugável/opcional.**
-   - O `studio` (estúdio CAD) funciona de forma independente. Se o produto decidir focar 100% no estúdio CAD estilo SketchUp (ou oferecer o ERP como add-on), o módulo `erp` pode ser desativado ou extraído sem quebrar a engine nem o studio.
-4. **`src/data/repositories/` abstrai persistência.**
-   - Nenhum componente de UI deve chamar `localStorage` diretamente; toda persistência passa pela interface `PersistenceRepository`, permitindo migrar facilmente para IndexedDB, arquivos `.forge` locais ou Supabase.
+1. **`src/engine/` é 100% puro — não importa de `src/modules/` nem de `react`.**
+   - Toda matemática geométrica (unidades `mm`/`cm`/`m`, snapping magnético, CSG, FEA Euler-Bernoulli NBR 8800, otimizadores 1D/2D, BIM IFC 4, exportadores `.OBJ`/`.STL`/`.DXF`/`.CSV` e `shareCodec`) roda de forma determinística e é testada diretamente no Vitest.
+   - Armazenamento interno sempre em **milímetros (`mm`)**, evitando deriva de ponto flutuante ao alternar unidades de exibição (`mm` / `cm` / `m`).
+2. **`src/core/` concentra estado global (`useStudioStore.ts`), tipos de domínio, tokens visuais (`FORGE_TOKENS`) e `StudioErrorBoundary`.**
+3. **`src/modules/erp/` é plugável e lazy-loaded.**
+   - Não impacta o bundle inicial do Estúdio 3D e pode ser desativado sem tocar no kernel CAD.
+4. **Build & Performance (`vite.config.ts`)**:
+   - Code-splitting dedicado (`vendor-three`, `vendor-r3f`, `vendor-icons`, `vendor-motion`) com **0 warnings** e Service Worker offline via `vite-plugin-pwa`.
 
 ---
 
 ## 3. Alinhamento com o Design System (Figma — ForgeFlow)
 
-O design oficial no Figma (`ForgeFlow`) adota uma linguagem **Industrial Architectural CAD**:
-
-- **Superfícies claras e técnicas**: fundo `#F8FAFC`, painéis `#FFFFFF` com bordas finas `#CBD5E1` e backdrop neutro de estúdio `#E2E8F0` para destacar o modelo 3D/2D.
-- **Cor primária**: Deep Forge Teal (`#0F3D3E`), substituindo o tema escuro/laranja herdado do protótipo inicial.
-- **Tipografia de precisão**: `JetBrains Mono` para dimensões (`3500 mm`), espessuras (`2.5 mm`), massa (`142 kg`) e estimativas; `Plus Jakarta Sans` e `Syne` para interface e títulos.
-
-Todos os tokens iniciais já estão centralizados em [src/core/theme/tokens.ts](../src/core/theme/tokens.ts).
+- **Superfícies claras e técnicas**: fundo `#F8FAFC`, superfícies glassmórficas `bg-white/92`, bordas `#CBD5E1` e ambiente HDRI procedural (`<Environment><Lightformer>`) com ACES Filmic.
+- **Cor primária**: Deep Forge Teal (`#0F3D3E`).
+- **Tipografia de precisão**: `JetBrains Mono` para cotas, VCB, escalas técnicas (`1:20`–`1:200`) e relatórios BIM; `Plus Jakarta Sans` e `Syne` para interface.
 
 ---
 
-## 4. Caminho para o "SketchUp Próprio" (Engine 3D)
+## 4. Qualidade & Resiliência
 
-A arquitetura atual foi preparada para evoluir em 3 camadas incrementais sem reescrever o projeto:
-
-1. **Scene Graph & State (Zustand)**: substituir o `SerralheriaContext` monolítico por stores isoladas (`useSceneStore`, `useToolsStore`, `useViewportStore`) com pilha de **Undo/Redo** (Command Pattern).
-2. **Kernel Geométrico 3D (`src/engine/cad3d/`)**: modelagem paramétrica e direta com Three.js / React Three Fiber — câmera orbital, planos de referência, snapping em milímetros, perfis metálicos extrudados (metalon, cantoneira, aço corten, alumínio) e cálculo de massa real por densidade do material.
-3. **Exportação Técnica**: exportação de vistas ortográficas (SVG/DXF), modelo 3D (GLTF/STL) e prancha técnica A4 / lista de corte.
+- **TypeScript Strict (`strict: true`)**: zero erros em todo o projeto.
+- **Suíte Vitest**: 19 arquivos de teste · 88 testes unitários cobrindo engine, store e persistência.
+- **Resiliência GPU/Runtime**: `StudioErrorBoundary` com recuperação segura de cache + listeners `webglcontextlost` / `webglcontextrestored` no `<Canvas>`.

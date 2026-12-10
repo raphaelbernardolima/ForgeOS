@@ -4,13 +4,14 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-60%20tests-6E9F18?style=flat-square&logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-88%20tests-6E9F18?style=flat-square&logo=vitest&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-CAD%203D%20PBR-0F3D3E?style=flat-square&logo=threedotjs&logoColor=white)
+![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-0F3D3E?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-0F3D3E?style=flat-square)
 
-**ForgeOS** é um **Estúdio CAD 3D Universal, Motor de Engenharia Estrutural em Tempo Real e Plataforma de Fabricação** — construído com React 19, TypeScript Strict, Three.js (`@react-three/fiber` + `@react-three/drei`) e Zustand, com UX minimalista inspirada em **Figma / Shapr3D / ForgeFlow**.
+**ForgeOS v2.0** é um **Estúdio CAD 3D Universal (paridade SketchUp Pro + LayOut + BIM IFC 4), Motor de Engenharia Estrutural em Tempo Real e Plataforma de Fabricação** — construído com React 19, TypeScript Strict, Three.js (`@react-three/fiber` + `@react-three/drei`), Zustand e PWA offline, com UX minimalista inspirada em **Figma / Shapr3D / ForgeFlow**.
 
-Modele **Arquitetura, Estruturas Metálicas, Mobiliário, Serralheria ou Projetos Livres em 3D**, com análise estrutural Euler-Bernoulli (NBR 8800), Vista Explodida animada, Estudo Solar físico, Corte Arquitetônico 3D, Otimizador 1D (barras de 6m) + 2D (chapas), **Forge Copilot (`Ctrl+K` Text-to-3D)** e exportação nativa para **`.GLB`, `.STL`, `.DXF`, `.CSV`, Prancha Técnica A4 e `.forge`**.
+Construa **Casas, Mansões, Móveis Planejados, Estruturas Metálicas, Jardins, Terrenos Esculpíveis ou Peças Torneadas do zero** em **milímetros (`mm`), centímetros (`cm`) ou metros (`m`)**, com Snapping Magnético + Midpoint + Trava de Eixo, Menu Contextual 3D, Componentes Instanciados, Projeção Paralela/Ortogonal + FOV, Análise Estrutural FEA (NBR 8800), Otimizador 1D (6m) + 2D (chapas), **Planta Baixa de Referência no Piso**, **ForgeScript API (Plugins JS)**, **Gravação de Vídeo (`.webm`)**, **Link 3D Compartilhável** e exportação nativa para **`.GLB`, `.STL`, `.OBJ`, `.DXF`, Relatório BIM IFC 4 (`.CSV`), Prancha LayOut A4 (3 vistas + escala real) e `.forge`**.
 
 ---
 
@@ -30,11 +31,11 @@ Modele **Arquitetura, Estruturas Metálicas, Mobiliário, Serralheria ou Projeto
 
 ## Visão do Produto
 
-Ferramentas CAD genéricas são complexas demais para o dia a dia de projeto estrutural rápido, enquanto planilhas de orçamento não possuem inteligência geométrica. O **ForgeOS** une os dois mundos:
+Ferramentas CAD desktop são pesadas demais para abrir no navegador e não trazem inteligência de fabricação, enquanto planilhas de orçamento não enxergam a geometria 3D. O **ForgeOS** une os dois mundos em um app web/PWA instantâneo:
 
-- **Engine CAD Paramétrica Pura (`src/engine/`):** geração determinística de geometria e cálculo instantâneo de metros lineares, massa estimada (`kg`), cordões de solda, horas de fabricação e margem.
-- **Evolução para Estúdio 3D Próprio (SketchUp-like):** arquitetura preparada para viewport 3D (Three.js / R3F), snapping em milímetros, perfis extrudados, materiais físicos (Aço Carbono, Alumínio, Aço Corten) e visualização em AR.
-- **Módulos Operacionais Plugáveis (`src/modules/erp/`):** orçamentos, kanban de produção, estoque, financeiro e ficha de corte A4 isolados da engine — podem evoluir como extensão ou ser desativados sem tocar no núcleo CAD.
+- **Engine CAD 3D Universal (`src/engine/`):** 13 formas 3D (incluindo Arco, Escada, Terreno Sandbox, Texto 3D e Revolução 360° `LatheGeometry`), perfis metálicos reais (`Metalon`, `Viga I`, `U`, `L`), 13 materiais PBR procedurais + upload de foto/textura própria + cores em PT-BR/`#HEX`, unidades `mm`/`cm`/`m` com parser (`3.5m`, `80cm`), Snapping Magnético (vértices + midpoints + trava `←/→`), CSG recorte em parede, BIM IFC 4 e FEA NBR 8800.
+- **Produtividade SketchUp Pro + LayOut:** Grupos reais (`Ctrl+G`), Componentes Instanciados, Offset (`O`), Array Linear + Radial + VCB (`*5` / `/5`), Menu Contextual 3D (botão direito), Câmera Perspectiva/Ortogonal + FOV + `F`/`Shift+Z`, Cenas + Gravação de Vídeo `.webm`, Planta Baixa no Piso para redesenho, Prancha A4 Multi-Vista com Escala (`1:20`–`1:200`), Link 3D Compartilhável e **ForgeScript API (JS)**.
+- **Módulos Operacionais Plugáveis (`src/modules/erp/`):** orçamentos, kanban de produção, estoque, financeiro e ficha de corte A4 isolados da engine — opcionais e desacoplados do núcleo CAD.
 
 ---
 

@@ -1,0 +1,108 @@
+/**
+ * ForgeOS — SketchUp-Style Magnetic Snapping & Axis Inference Engine (Pure CAD Kernel)
+ * Snaps 3D cursor points magnetically to existing element corners/vertices within a threshold,
+ * supports keyboard X (Red) / Z (Blue) axis locks, and falls back to millimeter grid snapping.
+ */
+
+import type { CadElement3D } from './parametricBuilder';
+
+export type AxisLock = 'none' | 'x' | 'z';
+export type SnapKind = 'vertex' | 'midpoint' | 'axis' | 'grid';
+
+export interface SnapResult3D {
+  pointMm: [number, number, number];
+  snapKind: SnapKind;
+  snappedElementId?: string;
+}
+
+/**
+ * Extracts corners (vertex) and edge midpoints (midpoint) on the XZ plane for magnetic snapping.
+ */
+function getElementSnapTargetsXZ(
+  el: CadElement3D,
+): { pt: [number, number]; kind: 'vertex' | 'midpoint' }[] {
+  const [cx, , cz] = el.positionMm;
+  const hw = el.sizeMm[0] / 2;
+  const hd = el.sizeMm[2] / 2;
+  return [
+    // 4 Corners (Vertices)
+    { pt: [cx - hw, cz - hd], kind: 'vertex' },
+    { pt: [cx + hw, cz - hd], kind: 'vertex' },
+    { pt: [cx + hw, cz + hd], kind: 'vertex' },
+    { pt: [cx - hw, cz + hd], kind: 'vertex' },
+    // 4 Edge Midpoints + Center (Midpoints)
+    { pt: [cx, cz - hd], kind: 'midpoint' },
+    { pt: [cx, cz + hd], kind: 'midpoint' },
+    { pt: [cx - hw, cz], kind: 'midpoint' },
+    { pt: [cx + hw, cz], kind: 'midpoint' },
+    { pt: [cx, cz], kind: 'midpoint' },
+  ];
+}
+
+/**
+ * Snaps a raw ground-plane point [xMm, yMm, zMm] using:
+ * 1. Axis Lock (if user pressed ArrowRight for X or ArrowLeft for Z while drawing)
+ * 2. Magnetic Vertex Snap to existing scene corners (within radiusMm)
+ * 3. Millimeter Grid Snap
+ */
+export function snapPoint3D(
+  rawPtMm: [number, number, number],
+  elements: CadElement3D[],
+  gridMm: number,
+  axisLock: AxisLock = 'none',
+  startPtMm: [number, number, number] | null = null,
+  magneticRadiusMm = 140,
+): SnapResult3D {
+  let [x, y, z] = rawPtMm;
+
+  // 1. Axis inference lock (SketchUp ArrowRight = X red, ArrowLeft = Z blue)
+  if (startPtMm && axisLock === 'x') {
+    const snappedX = gridMm > 0 ? Math.round(x / gridMm) * gridMm : Math.round(x);
+    return {
+      pointMm: [snappedX, y, startPtMm[2]],
+      snapKind: 'axis',
+    };
+  }
+  if (startPtMm && axisLock === 'z') {
+    const snappedZ = gridMm > 0 ? Math.round(z / gridMm) * gridMm : Math.round(z);
+    return {
+      pointMm: [startPtMm[0], y, snappedZ],
+      snapKind: 'axis',
+    };
+  }
+
+  // 2. Magnetic vertex & edge-midpoint snap to visible scene elements
+  let bestDist = magneticRadiusMm;
+  let bestTarget: [number, number] | null = null;
+  let bestKind: 'vertex' | 'midpoint' = 'vertex';
+  let bestElId: string | undefined;
+
+  for (const el of elements) {
+    if (!el.visible) continue;
+    for (const { pt: [tx, tz], kind } of getElementSnapTargetsXZ(el)) {
+      const dist = Math.hypot(x - tx, z - tz);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestTarget = [tx, tz];
+        bestKind = kind;
+        bestElId = el.id;
+      }
+    }
+  }
+
+  if (bestTarget) {
+    return {
+      pointMm: [Math.round(bestTarget[0]), y, Math.round(bestTarget[1])],
+      snapKind: bestKind,
+      snappedElementId: bestElId,
+    };
+  }
+
+  // 3. Millimeter grid snap fallback
+  x = gridMm > 0 ? Math.round(x / gridMm) * gridMm : Math.round(x);
+  z = gridMm > 0 ? Math.round(z / gridMm) * gridMm : Math.round(z);
+  return {
+    pointMm: [x, y, z],
+    snapKind: 'grid',
+  };
+}

@@ -49,7 +49,8 @@ export default defineConfig({
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('motion')) return 'vendor-motion';
-          if (id.includes('three') || id.includes('@react-three')) return 'vendor-3d';
+          if (id.includes('@react-three') || id.includes('three-stdlib')) return 'vendor-r3f';
+          if (id.includes('three')) return 'vendor-three';
           return undefined;
         },
       },

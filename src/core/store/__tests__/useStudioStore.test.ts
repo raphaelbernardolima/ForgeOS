@@ -160,4 +160,154 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().customElements.length).toBe(5);
     expect(useStudioStore.getState().customElements[4].name).toContain('Espelho X');
   });
+
+  it('moves all grouped siblings together when translating a grouped element', () => {
+    useStudioStore.getState().addFreeformElement('box');
+    useStudioStore.getState().addFreeformElement('box');
+    const [a, b] = useStudioStore.getState().customElements;
+    useStudioStore.getState().setSelectedId(a.id);
+    useStudioStore.getState().toggleSelectId(b.id, true);
+    useStudioStore.getState().groupSelectedElements();
+
+    const beforeA = [...useStudioStore.getState().customElements[0].positionMm];
+    const beforeB = [...useStudioStore.getState().customElements[1].positionMm];
+
+    useStudioStore.getState().transformElement(a.id, {
+      positionMm: [beforeA[0] + 500, beforeA[1], beforeA[2] - 200],
+    });
+
+    const afterB = useStudioStore.getState().customElements[1].positionMm;
+    expect(afterB[0]).toBe(beforeB[0] + 500);
+    expect(afterB[2]).toBe(beforeB[2] - 200);
+  });
+
+  it('supports Instanced Components (live color & size sync), Offset (O), Hide/Isolate (H), and Smart Camera (F / Shift+Z)', () => {
+    useStudioStore.getState().addFreeformElement('box');
+    const base = useStudioStore.getState().customElements[0];
+
+    // Make Component & instantiate
+    useStudioStore.getState().makeComponentFromSelected();
+    const compId = useStudioStore.getState().customElements[0].componentId;
+    expect(compId).toBeTruthy();
+
+    useStudioStore.getState().instantiateComponent();
+    expect(useStudioStore.getState().customElements.length).toBe(2);
+
+    // Paint one instance → both instances sync color
+    useStudioStore.getState().paintElement(base.id, '#89CFF0', 'glossy');
+    expect(useStudioStore.getState().customElements[0].customColorHex).toBe('#89CFF0');
+    expect(useStudioStore.getState().customElements[1].customColorHex).toBe('#89CFF0');
+
+    // Offset (O) creates a smaller inset copy
+    useStudioStore.getState().setSelectedId(base.id);
+    useStudioStore.getState().offsetSelectedElement(80);
+    expect(useStudioStore.getState().customElements.length).toBe(3);
+    expect(useStudioStore.getState().customElements[2].sizeMm[0]).toBe(base.sizeMm[0] - 160);
+
+    // Hide / Isolate / Unhide All
+    useStudioStore.getState().hideElement(base.id);
+    expect(useStudioStore.getState().hiddenElementIds).toContain(base.id);
+    useStudioStore.getState().unhideAllElements();
+    expect(useStudioStore.getState().hiddenElementIds.length).toBe(0);
+
+    // Smart Camera Focus (F) & Zoom Extents (Shift+Z)
+    useStudioStore.getState().setSelectedId(base.id);
+    useStudioStore.getState().focusSelectedElement();
+    expect(useStudioStore.getState().pendingCameraTarget).not.toBeNull();
+
+    useStudioStore.getState().zoomExtents();
+    expect(useStudioStore.getState().pendingCameraTarget).not.toBeNull();
+  });
+
+  it('supports DisplayUnit switching, Circle tool (C), new 3D shapes, and custom photo texture sync across Components', () => {
+    useStudioStore.getState().setDisplayUnit('m');
+    expect(useStudioStore.getState().displayUnit).toBe('m');
+    useStudioStore.getState().setDisplayUnit('cm');
+    expect(useStudioStore.getState().displayUnit).toBe('cm');
+
+    // Interactive Circle Tool (C)
+    useStudioStore.getState().addDrawnCircle([500, 0, 500], 750, 200);
+    const circle = useStudioStore.getState().customElements[0];
+    expect(circle.shapeType).toBe('cylinder');
+    expect(circle.sizeMm).toEqual([1500, 200, 1500]);
+
+    // New Universal Primitives (arch & stairs)
+    useStudioStore.getState().addPrimitiveShape('arch');
+    useStudioStore.getState().addPrimitiveShape('stairs');
+    expect(useStudioStore.getState().customElements[1].shapeType).toBe('arch');
+    expect(useStudioStore.getState().customElements[2].shapeType).toBe('stairs');
+
+    // Custom photo texture sync across Component instances
+    useStudioStore.getState().setSelectedId(circle.id);
+    useStudioStore.getState().makeComponentFromSelected();
+    useStudioStore.getState().instantiateComponent();
+    useStudioStore
+      .getState()
+      .setElementCustomTexture(circle.id, 'data:image/png;base64,iVBORw0KGgo=', 3);
+
+    const updatedA = useStudioStore.getState().customElements[0];
+    const updatedB = useStudioStore.getState().customElements[3];
+    expect(updatedA.customTextureUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(updatedA.textureRepeat).toBe(3);
+    expect(updatedB.customTextureUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(updatedB.textureRepeat).toBe(3);
+  });
+
+  it('supports Parallel Projection (Ortho), FOV, Radial Array, Sandbox Terrain, 3D Text, IFC 4 & Callouts', () => {
+    // Camera projection & FOV
+    expect(useStudioStore.getState().cameraProjection).toBe('perspective');
+    useStudioStore.getState().toggleCameraProjection();
+    expect(useStudioStore.getState().cameraProjection).toBe('orthographic');
+    useStudioStore.getState().setCameraFov(60);
+    expect(useStudioStore.getState().cameraFov).toBe(60);
+
+    // Radial Array
+    useStudioStore.getState().addPrimitiveShape('cylinder');
+    useStudioStore.getState().radialArraySelectedElement(6, 1200, 360);
+    expect(useStudioStore.getState().customElements.length).toBe(6);
+
+    // BIM IFC 4 + 3D Callout
+    const colId = useStudioStore.getState().customElements[0].id;
+    useStudioStore.getState().setElementIfcClass(colId, 'IfcColumn');
+    useStudioStore.getState().setElementCallout(colId, 'Pilar P1 · Concreto');
+    expect(useStudioStore.getState().customElements[0].ifcClass).toBe('IfcColumn');
+    expect(useStudioStore.getState().customElements[0].calloutNote).toBe('Pilar P1 · Concreto');
+
+    // Sandbox Terrain + Sculpt Smoove
+    useStudioStore.getState().addTerrainSandbox();
+    const terrain = useStudioStore.getState().customElements.find((e) => e.shapeType === 'terrain');
+    expect(terrain).toBeDefined();
+    const centerBefore = terrain!.terrainHeightsMm![40];
+    useStudioStore.getState().sculptTerrain(terrain!.id, 'hill', 300);
+    const terrainAfter = useStudioStore.getState().customElements.find((e) => e.id === terrain!.id);
+    expect(terrainAfter!.terrainHeightsMm![40]).toBeGreaterThan(centerBefore);
+
+    // 3D Text Plaque
+    useStudioStore.getState().addText3DElement('FORGEOS PRO');
+    const txt = useStudioStore.getState().customElements.find((e) => e.shapeType === 'text3d');
+    expect(txt?.textContent).toBe('FORGEOS PRO');
+  });
+
+  it('supports Lathe 3D Revolution (Follow Me) and Floorplan Underlay management', () => {
+    useStudioStore.getState().addLatheShape('vase');
+    useStudioStore.getState().addLatheShape('column');
+    expect(useStudioStore.getState().customElements.length).toBe(2);
+    expect(useStudioStore.getState().customElements[0].shapeType).toBe('lathe');
+    expect(useStudioStore.getState().customElements[0].lathePreset).toBe('vase');
+    expect(useStudioStore.getState().customElements[1].lathePreset).toBe('column');
+
+    useStudioStore.getState().setFloorplanUnderlay({
+      dataUrl: 'data:image/png;base64,abc',
+      widthMm: 10000,
+      depthMm: 8000,
+      opacity: 0.65,
+    });
+    expect(useStudioStore.getState().floorplanUnderlay?.widthMm).toBe(10000);
+
+    useStudioStore.getState().updateFloorplanUnderlay({ opacity: 0.4 });
+    expect(useStudioStore.getState().floorplanUnderlay?.opacity).toBe(0.4);
+
+    useStudioStore.getState().clearFloorplanUnderlay();
+    expect(useStudioStore.getState().floorplanUnderlay).toBeNull();
+  });
 });

@@ -2,12 +2,20 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-10
 
-### Planned
-- Migração visual completa para o Design System **ForgeFlow** (Figma — paleta architectural light + Deep Forge Teal `#0F3D3E`).
-- Viewport 3D interativa estilo SketchUp (Three.js / React Three Fiber) com câmera orbital, snapping em milímetros e extrusão de perfis.
-- Persistência em IndexedDB + exportação/importação de arquivos de projeto `.forge`.
+### Added
+- **Paridade SketchUp Pro + LayOut**:
+  - **Snapping Magnético (Vértices Verde + Midpoints Ciano)** + trava de eixo por teclado (`→` X Vermelho, `←` Z Azul).
+  - **Menu Contextual 3D (Botão Direito)** com 13 ações rápidas, **Grupos Reais (`Ctrl+G`)**, **Componentes Instanciados** com sincronização ao vivo, **Offset (`O`)**, **Ocultar/Isolar (`H`/`Shift+H`)** e **Câmera Inteligente (`F` / `Shift+Z`)**.
+  - **Sistema Universal de Unidades (`mm` / `cm` / `m`)** com parser inteligente (`3.5m`, `80cm`, `450mm`) + **VCB `*5` / `/5`** + **Array Radial 360°**.
+  - **Construção Livre Total**: 13 formas 3D (`box`, `cylinder`, `arch`, `stairs`, `wedge`, `cone`, `sphere`, `torus`, `capsule`, `polygon`, `terrain` Sandbox esculpível, `text3d` e Revolução 360° `lathe`/Follow Me), ferramenta **Círculo (`C`)**, **Planta Baixa de Referência no Piso**, **Upload de Foto/Textura Própria** em qualquer peça 3D e **Catálogo Universal** (Casas, Móveis, Externo, Decor + Terreno Livre 1-clique).
+  - **Câmera & Mídia**: **Projeção Paralela (Ortogonal) + FOV**, **Anotações 3D (Callouts)**, **Gravação de Vídeo (`.webm`)** e **Link 3D Compartilhável (`#scene=...`)**.
+  - **BIM, LayOut & Extensibilidade**: **Classificador BIM IFC 4 + Relatório Quantitativo `.CSV`**, **Exportação `.OBJ`**, **Prancha A4 LayOut 3-Vistas com Escala Real (`1:20`–`1:200`)**, **ForgeScript API (Plugins JS)** e **PWA Offline (`vite-plugin-pwa`)**.
+
+### Changed
+- **Otimização de Bundle**: separação limpa em `vendor-three` e `vendor-r3f` no `vite.config.ts`.
+- **Suíte QA**: expandida para **19 arquivos de teste · 88 testes unitários** no Vitest.
 
 ---
 

@@ -17,7 +17,79 @@ import {
   buildStairSpineAssembly,
 } from './assemblies';
 
-export type CadShapeType = 'box' | 'cylinder' | 'wedge' | 'sphere' | 'polygon';
+export type CadShapeType =
+  | 'box'
+  | 'cylinder'
+  | 'wedge'
+  | 'sphere'
+  | 'polygon'
+  | 'arch'
+  | 'torus'
+  | 'cone'
+  | 'stairs'
+  | 'capsule'
+  | 'terrain'
+  | 'text3d'
+  | 'lathe';
+
+export type LathePreset = 'vase' | 'column' | 'dome' | 'pedestal';
+
+export type IfcClassType =
+  | 'IfcWall'
+  | 'IfcSlab'
+  | 'IfcColumn'
+  | 'IfcBeam'
+  | 'IfcDoor'
+  | 'IfcWindow'
+  | 'IfcStair'
+  | 'IfcRoof'
+  | 'IfcFurniture'
+  | 'IfcSite'
+  | 'IfcBuildingElementProxy';
+
+export const IFC_CLASS_LIST: { id: IfcClassType; label: string }[] = [
+  { id: 'IfcWall', label: 'IfcWall (Parede / Muro)' },
+  { id: 'IfcSlab', label: 'IfcSlab (Laje / Piso)' },
+  { id: 'IfcColumn', label: 'IfcColumn (Pilar / Coluna)' },
+  { id: 'IfcBeam', label: 'IfcBeam (Viga / Perfil)' },
+  { id: 'IfcDoor', label: 'IfcDoor (Porta / Portão)' },
+  { id: 'IfcWindow', label: 'IfcWindow (Janela / Vidro)' },
+  { id: 'IfcStair', label: 'IfcStair (Escada)' },
+  { id: 'IfcRoof', label: 'IfcRoof (Cobertura / Telhado)' },
+  { id: 'IfcFurniture', label: 'IfcFurniture (Mobiliário)' },
+  { id: 'IfcSite', label: 'IfcSite (Terreno / Paisagismo)' },
+  { id: 'IfcBuildingElementProxy', label: 'IfcProxy (Genérico)' },
+];
+
+export function inferIfcClass(el: CadElement3D): IfcClassType {
+  if (el.ifcClass) return el.ifcClass;
+  const n = el.name.toLowerCase();
+  if (el.shapeType === 'terrain' || n.includes('terreno') || n.includes('grama') || n.includes('árvore'))
+    return 'IfcSite';
+  if (el.shapeType === 'stairs' || n.includes('escada') || n.includes('degrau')) return 'IfcStair';
+  if (n.includes('parede') || n.includes('muro')) return 'IfcWall';
+  if (n.includes('laje') || n.includes('piso') || n.includes('deck') || n.includes('piscina')) return 'IfcSlab';
+  if (n.includes('janela') || el.material === 'clear-glass' || el.material === 'smoked-glass') return 'IfcWindow';
+  if (n.includes('porta') || n.includes('portão')) return 'IfcDoor';
+  if (el.shapeType === 'wedge' || n.includes('telhado') || n.includes('marquise') || n.includes('cobertura'))
+    return 'IfcRoof';
+  if (
+    n.includes('mesa') ||
+    n.includes('sofá') ||
+    n.includes('cama') ||
+    n.includes('cadeira') ||
+    n.includes('poltrona') ||
+    n.includes('armário') ||
+    n.includes('ilha') ||
+    n.includes('prateleira') ||
+    n.includes('tapete')
+  )
+    return 'IfcFurniture';
+  if (n.includes('coluna') || n.includes('pilar') || el.sizeMm[1] > Math.max(el.sizeMm[0], el.sizeMm[2]) * 1.8)
+    return 'IfcColumn';
+  if (el.hollowProfile || n.includes('viga') || n.includes('perfil') || n.includes('metalon')) return 'IfcBeam';
+  return 'IfcBuildingElementProxy';
+}
 
 export type CadTemplateId =
   | 'modern-mansion'
@@ -48,12 +120,28 @@ export interface CadElement3D {
   customColorHex?: string;
   /** Optional PBR surface finish when painted with a custom color */
   surfaceFinish?: SurfaceFinish;
+  /** Optional user-uploaded photo/texture Data URL (e.g. tile, artwork, wallpaper, facade) */
+  customTextureUrl?: string;
+  /** Repeat multiplier for customTextureUrl (defaults to 1) */
+  textureRepeat?: number;
   /** Geometric primitive shape (defaults to 'box' or extruded metal profile) */
   shapeType?: CadShapeType;
   /** 2D XZ polygon vertices in mm (centered around positionMm) when shapeType === 'polygon' */
   polygonPointsMm?: [number, number][];
   /** Optional group ID linking multiple elements (Ctrl+G) */
   groupId?: string;
+  /** Optional SketchUp Component ID: editing size/color/material syncs ALL instances live */
+  componentId?: string;
+  /** Optional BIM IFC 4 classification for quantitative schedules */
+  ifcClass?: IfcClassType;
+  /** Optional 3D extruded plaque/signage text when shapeType === 'text3d' */
+  textContent?: string;
+  /** Optional 3D leader callout annotation pinned to the element */
+  calloutNote?: string;
+  /** Optional 9x9 heightfield grid in mm for sculptable Sandbox terrain */
+  terrainHeightsMm?: number[];
+  /** Optional 360° revolution profile preset when shapeType === 'lathe' (Follow Me) */
+  lathePreset?: LathePreset;
   /** Marks element as an architectural light fixture emitting real Three.js light */
   isLightSource?: boolean;
   lightColorHex?: string;

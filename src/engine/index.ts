@@ -86,14 +86,24 @@ export {
 } from './copilot/copilotParser';
 
 export {
+  DEFAULT_LOAD_CONFIG,
   MECHANICAL_PROPERTIES,
   computeMomentOfInertiaMm4,
   analyzeStructure,
   type StructuralStatus,
+  type SupportCondition,
+  type StructuralLoadConfig,
   type MechanicalProperties,
   type ElementStressResult,
   type StructuralReport,
 } from './engineering/structuralAnalysis';
+
+export {
+  detectClashes3D,
+  type ClashSeverity,
+  type ClashItem,
+  type ClashReport,
+} from './engineering/clashDetection';
 
 export {
   optimizeSheetNesting2D,

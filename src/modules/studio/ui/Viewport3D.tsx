@@ -930,6 +930,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     showDimensions,
     showGrid,
     showScaleFigure,
+    showCenterOfGravity,
+    structuralLoads,
     toggleDimensions,
     toggleGrid,
     toggleScaleFigure,
@@ -987,9 +989,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   );
 
   const structuralReport = useMemo(() => {
-    if (renderMode !== 'stress') return null;
-    return analyzeStructure(allElements);
-  }, [renderMode, allElements]);
+    if (renderMode !== 'stress' && !showCenterOfGravity) return null;
+    return analyzeStructure(allElements, structuralLoads);
+  }, [renderMode, showCenterOfGravity, allElements, structuralLoads]);
 
   const sceneCenterMm = useMemo<[number, number, number]>(() => {
     if (allElements.length === 0) return [0, 1000, 0];
@@ -1498,7 +1500,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {structuralReport && !cinemaMode && (
+        {structuralReport && renderMode === 'stress' && !cinemaMode && (
           <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-2 text-xs shadow-lg backdrop-blur-md">
             <div className="flex items-center gap-1.5">
               {structuralReport.overallStatus === 'safe' ? (
@@ -2362,6 +2364,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <meshBasicMaterial color="#0F3D3E" transparent opacity={0.08} side={THREE.DoubleSide} />
             <Edges color="#0F3D3E" />
           </mesh>
+        )}
+
+        {showCenterOfGravity && structuralReport && !cinemaMode && (
+          <group
+            position={[
+              structuralReport.centerOfGravityMm[0] * MM_TO_M,
+              structuralReport.centerOfGravityMm[1] * MM_TO_M,
+              structuralReport.centerOfGravityMm[2] * MM_TO_M,
+            ]}
+          >
+            <mesh>
+              <sphereGeometry args={[0.11, 20, 20]} />
+              <meshStandardMaterial color="#F59E0B" emissive="#D97706" emissiveIntensity={0.6} />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.16, 0.21, 32]} />
+              <meshBasicMaterial color="#F59E0B" side={THREE.DoubleSide} />
+            </mesh>
+            <Html position={[0, 0.28, 0]} center distanceFactor={8}>
+              <div className="pointer-events-none whitespace-nowrap rounded-full border border-amber-400 bg-amber-950/90 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200 shadow-lg">
+                CoG · {structuralReport.totalMassKg} kg · {structuralReport.totalVerticalLoadKn} kN
+              </div>
+            </Html>
+          </group>
         )}
 
         {showScaleFigure && !cinemaMode && (

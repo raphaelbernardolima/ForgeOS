@@ -59,6 +59,7 @@ import { ForgeQuoteModal } from './ForgeQuoteModal';
 import { ShortcutsModal } from './ShortcutsModal';
 import { ForgeScriptModal } from './ForgeScriptModal';
 import { WelcomeQuickStart } from './WelcomeQuickStart';
+import { EngineeringReportModal } from './EngineeringReportModal';
 
 function triggerDownload(content: string | Blob, filename: string, mime = 'text/plain') {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
@@ -125,6 +126,7 @@ export const CadStudioWorkspace: React.FC = () => {
   const [quoteModalOpen, setQuoteModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [scriptModalOpen, setScriptModalOpen] = useState(false);
+  const [engineeringReportOpen, setEngineeringReportOpen] = useState(false);
   const [quoteThumbnail, setQuoteThumbnail] = useState<string | undefined>(undefined);
 
   const {
@@ -136,6 +138,7 @@ export const CadStudioWorkspace: React.FC = () => {
     activeProfileType,
     snapMm,
     displayUnit,
+    structuralLoads,
     cinemaMode,
     selectedId,
     past,
@@ -978,6 +981,7 @@ export const CadStudioWorkspace: React.FC = () => {
             onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
             onOpenSheetNesting={() => setSheetNestingOpen(true)}
             onOpenBlueprint={() => setBlueprintOpen(true)}
+            onOpenEngineeringReport={() => setEngineeringReportOpen(true)}
             onOpenForgeQuote={() => {
               setQuoteThumbnail(captureThumbnail());
               setQuoteModalOpen(true);
@@ -1117,6 +1121,15 @@ export const CadStudioWorkspace: React.FC = () => {
       <ForgeScriptModal
         isOpen={scriptModalOpen}
         onClose={() => setScriptModalOpen(false)}
+      />
+
+      <EngineeringReportModal
+        isOpen={engineeringReportOpen}
+        onClose={() => setEngineeringReportOpen(false)}
+        config={config}
+        elements={getVisibleElements()}
+        loadConfig={structuralLoads}
+        displayUnit={displayUnit}
       />
     </div>
   );

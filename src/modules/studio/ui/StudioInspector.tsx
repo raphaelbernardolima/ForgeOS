@@ -1,13 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowDownToLine,
   Box,
   Circle,
   Component,
   Copy,
+  Crosshair,
   Cylinder,
   Eye,
   EyeOff,
+  FileCheck2,
   FileText,
   Grid2x2,
   Group,
@@ -28,6 +31,7 @@ import {
   Triangle,
   Ungroup,
   Unlock,
+  Wind,
   X,
 } from 'lucide-react';
 import {
@@ -40,6 +44,7 @@ import {
   analyzeStructure,
   computeElementMassKg,
   computeEngineeringSummary3D,
+  detectClashes3D,
   displayToMm,
   formatLength,
   getUnitStep,
@@ -52,6 +57,7 @@ import {
   type MaterialCategory,
   type MetalProfileType,
   type SceneLayerId,
+  type SupportCondition,
 } from '@/engine';
 import { useStudioStore } from '@/core/store/useStudioStore';
 import { formatCurrencyBRL, formatLinearMeters, formatWeightKg } from '@/core/utils/formatters';
@@ -69,6 +75,7 @@ interface StudioInspectorProps {
   onOpenCutOptimizer: () => void;
   onOpenSheetNesting: () => void;
   onOpenBlueprint: () => void;
+  onOpenEngineeringReport: () => void;
   onOpenForgeQuote: () => void;
 }
 
@@ -76,6 +83,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onOpenCutOptimizer,
   onOpenSheetNesting,
   onOpenBlueprint,
+  onOpenEngineeringReport,
   onOpenForgeQuote,
 }) => {
   const [tab, setTab] = useState<'design' | 'build' | 'parts' | 'engineering'>('design');
@@ -92,6 +100,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     customElements,
     hiddenLayers,
     floorplanUnderlay,
+    structuralLoads,
+    showCenterOfGravity,
     activeTool,
     displayUnit,
     activePaintColorHex,
@@ -99,6 +109,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     selectedId,
     selectedIds,
     setSelectedId,
+    focusSelectedElement,
+    updateStructuralLoads,
+    toggleCenterOfGravity,
     setTemplate,
     groupSelectedElements,
     ungroupSelectedElements,
@@ -157,7 +170,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const summary = useMemo(() => computeEngineeringSummary3D(visibleElements), [visibleElements]);
   const cut1D = useMemo(() => optimizeCutPlan(visibleElements), [visibleElements]);
   const nest2D = useMemo(() => optimizeSheetNesting2D(visibleElements), [visibleElements]);
-  const stress = useMemo(() => analyzeStructure(visibleElements), [visibleElements]);
+  const stress = useMemo(
+    () => analyzeStructure(visibleElements, structuralLoads),
+    [visibleElements, structuralLoads],
+  );
+  const clashes = useMemo(() => detectClashes3D(visibleElements), [visibleElements]);
 
   const selectedElement = useMemo(
     () => allElements.find((el) => el.id === selectedId) ?? null,
@@ -1339,34 +1356,210 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </>
         )}
 
-        {/* TAB 3: ENGENHARIA (CLEAN ACTION CARDS) */}
+        {/* TAB 4: ENGENHARIA PRO ABNT (NBR 8800 / 6120 / 6123 + CLASH DETECTION + MEMORIAL) */}
         {tab === 'engineering' && (
           <div className="space-y-3">
-            {/* Structural Safety Card */}
+            {/* Structural Safety & Live Heatmap Card */}
             <button
               type="button"
               onClick={() => setRenderMode('stress')}
-              className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left transition-all hover:border-emerald-400 hover:shadow-xs"
+              className={`flex w-full items-center justify-between rounded-xl border p-3.5 text-left transition-all hover:shadow-xs ${
+                stress.overallStatus === 'critical'
+                  ? 'border-red-200 bg-red-50/75 hover:border-red-400'
+                  : stress.overallStatus === 'warning'
+                    ? 'border-amber-200 bg-amber-50/75 hover:border-amber-400'
+                    : 'border-emerald-200 bg-emerald-50/70 hover:border-emerald-400'
+              }`}
             >
               <div>
-                <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
-                  Análise Estrutural (Heatmap)
+                <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <ShieldCheck
+                    className={`h-4 w-4 ${
+                      stress.overallStatus === 'critical'
+                        ? 'text-red-600'
+                        : stress.overallStatus === 'warning'
+                          ? 'text-amber-600'
+                          : 'text-emerald-600'
+                    }`}
+                  />
+                  FEA Estrutural (NBR 8800)
                 </p>
-                <p className="mt-1 font-mono text-[11px] text-emerald-800">
-                  FS Mín {stress.minSafetyFactor}× · Flecha {stress.maxDeflectionMm} mm
+                <p className="mt-1 font-mono text-[10px] text-slate-700">
+                  FS {stress.minSafetyFactor}× · Flecha {stress.maxDeflectionMm}mm · λ {stress.maxSlenderness}
                 </p>
               </div>
-              <span className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 shadow-2xs">
-                Ver 3D
+              <span className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F3D3E] shadow-2xs">
+                Heatmap 3D
               </span>
+            </button>
+
+            {/* Live Load & Wind Scenario Controls (NBR 6120 + NBR 6123) */}
+            <section className="space-y-2.5 rounded-xl border border-slate-200/90 bg-white p-3.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                  <Wind className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  Cargas (NBR 6120 / 6123)
+                </span>
+                <button
+                  type="button"
+                  onClick={toggleCenterOfGravity}
+                  className={`flex items-center gap-1 rounded-lg px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                    showCenterOfGravity
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <Crosshair className="h-3 w-3" />
+                  CoG 3D
+                </button>
+              </div>
+
+              {/* NBR 6120 Live Load Presets */}
+              <div className="grid grid-cols-4 gap-1 font-mono text-[9.5px]">
+                {[
+                  { v: 50, label: 'Cobert.' },
+                  { v: 150, label: 'Resid.' },
+                  { v: 250, label: 'Comerc.' },
+                  { v: 400, label: 'Industr.' },
+                ].map((preset) => (
+                  <button
+                    key={preset.v}
+                    type="button"
+                    onClick={() => updateStructuralLoads({ liveLoadKgPerMeter: preset.v })}
+                    className={`rounded-lg py-1 font-bold transition-all ${
+                      structuralLoads.liveLoadKgPerMeter === preset.v
+                        ? 'bg-[#0F3D3E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* NBR 6123 Wind Speed V0 Slider */}
+              <div>
+                <div className="flex items-center justify-between font-mono text-[10px]">
+                  <span className="text-slate-500">Vento V₀ (NBR 6123)</span>
+                  <span className="font-bold text-[#0F3D3E]">
+                    {structuralLoads.windSpeedMs} m/s · {stress.windPressurePa} Pa
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={25}
+                  max={55}
+                  step={5}
+                  value={structuralLoads.windSpeedMs}
+                  onChange={(e) =>
+                    updateStructuralLoads({ windSpeedMs: Number(e.target.value) })
+                  }
+                  className="mt-1 h-1.5 w-full accent-[#0F3D3E]"
+                />
+              </div>
+
+              {/* Support Condition */}
+              <select
+                value={structuralLoads.supportCondition}
+                onChange={(e) =>
+                  updateStructuralLoads({
+                    supportCondition: e.target.value as SupportCondition,
+                  })
+                }
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[10px] font-semibold text-slate-700 outline-none focus:border-[#0F3D3E]"
+              >
+                <option value="simply-supported">Apoio: Bi-apoiada (5wL⁴/384EI · K=1.0)</option>
+                <option value="fixed-fixed">Apoio: Bi-engastada (wL⁴/384EI · K=0.65)</option>
+                <option value="cantilever">Apoio: Em Balanço (wL⁴/8EI · K=2.0)</option>
+              </select>
+
+              {/* Global Statics & Foundation Reactions */}
+              <div className="grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2 font-mono text-[10px]">
+                <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                  <p className="text-[9px] text-slate-400">CARGA TOTAL</p>
+                  <p className="font-bold text-slate-900">{stress.totalVerticalLoadKn} kN</p>
+                </div>
+                <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+                  <p className="text-[9px] text-slate-400">REAÇÃO / APOIO ({stress.supportCount}×)</p>
+                  <p className="font-bold text-[#0F3D3E]">{stress.avgSupportReactionKn} kN</p>
+                </div>
+              </div>
+            </section>
+
+            {/* 3D Clash Detection (Navisworks-style) */}
+            <section className="rounded-xl border border-slate-200/90 bg-white p-3.5">
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800">
+                  <AlertTriangle
+                    className={`h-3.5 w-3.5 ${
+                      clashes.hardCount > 0 ? 'text-red-500' : 'text-emerald-600'
+                    }`}
+                  />
+                  Clash Detection 3D
+                </span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold ${
+                    clashes.totalClashes === 0
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {clashes.totalClashes === 0
+                    ? '0 colisões'
+                    : `${clashes.totalClashes} interferências`}
+                </span>
+              </div>
+              {clashes.clashes.length > 0 && (
+                <div className="max-h-28 space-y-1 overflow-y-auto pr-0.5">
+                  {clashes.clashes.slice(0, 6).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(c.elementAId);
+                        focusSelectedElement();
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-2 py-1 text-left text-[10px] hover:bg-amber-50"
+                    >
+                      <span className="truncate font-medium text-slate-700">
+                        {c.elementAName} × {c.elementBName}
+                      </span>
+                      <span
+                        className={`ml-1 shrink-0 font-mono text-[9px] font-bold ${
+                          c.severity === 'hard' ? 'text-red-600' : 'text-amber-600'
+                        }`}
+                      >
+                        {c.overlapVolumeCm3} cm³
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* ABNT Printable Memorial Card */}
+            <button
+              type="button"
+              onClick={onOpenEngineeringReport}
+              className="flex w-full items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/60 p-3.5 text-left transition-all hover:bg-[#0F3D3E] hover:text-white"
+            >
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold">
+                  <FileCheck2 className="h-4 w-4" />
+                  Memorial de Cálculo ABNT (PDF A4)
+                </p>
+                <p className="mt-0.5 text-[10px] opacity-80">
+                  Ix, Mmax, σ, Flambagem Euler, CoG e Colisões
+                </p>
+              </div>
+              <span className="text-xs font-bold">Gerar →</span>
             </button>
 
             {/* 1D Bar Cut Optimizer Card */}
             <button
               type="button"
               onClick={onOpenCutOptimizer}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
             >
               <div>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -1384,7 +1577,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             <button
               type="button"
               onClick={onOpenSheetNesting}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
             >
               <div>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
@@ -1402,15 +1595,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             <button
               type="button"
               onClick={onOpenBlueprint}
-              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-3.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
             >
               <div>
                 <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
                   <FileText className="h-4 w-4 text-[#0F3D3E]" />
-                  Prancha Técnica A4 (PDF)
+                  Prancha Técnica LayOut A4 (3 Vistas)
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Elevação ortográfica cotada + carimbo ABNT
+                  Frontal, Planta Baixa & Lateral + Escala ABNT
                 </p>
               </div>
               <span className="text-xs font-semibold text-[#0F3D3E]">Gerar →</span>

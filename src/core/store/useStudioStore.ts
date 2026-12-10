@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import {
   CAD_MATERIALS,
+  DEFAULT_LOAD_CONFIG,
   DEFAULT_MODEL_CONFIG,
   METAL_PROFILES,
   SHOWROOM_TEMPLATES,
@@ -29,6 +30,7 @@ import {
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
+  type StructuralLoadConfig,
   type SurfaceFinish,
 } from '@/engine';
 import type { BaseMaterial } from '@/core/types';
@@ -112,6 +114,8 @@ export interface StudioState {
   showDimensions: boolean;
   showGrid: boolean;
   showScaleFigure: boolean;
+  showCenterOfGravity: boolean;
+  structuralLoads: StructuralLoadConfig;
   wireframeMode: boolean;
 
   // 3D Tape Measure, Draw Start & Free Polygon Draft Points (millimeters)
@@ -158,6 +162,8 @@ export interface StudioState {
   toggleDimensions: () => void;
   toggleGrid: () => void;
   toggleScaleFigure: () => void;
+  toggleCenterOfGravity: () => void;
+  updateStructuralLoads: (patch: Partial<StructuralLoadConfig>) => void;
   toggleWireframe: () => void;
   toggleLayerVisibility: (layer: SceneLayerId) => void;
   hideElement: (id: string) => void;
@@ -386,6 +392,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     showDimensions: true,
     showGrid: true,
     showScaleFigure: true,
+    showCenterOfGravity: false,
+    structuralLoads: DEFAULT_LOAD_CONFIG,
     wireframeMode: false,
 
     measurePoints: [],
@@ -506,6 +514,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleScaleFigure: () => set((s) => ({ showScaleFigure: !s.showScaleFigure })),
+    toggleCenterOfGravity: () => set((s) => ({ showCenterOfGravity: !s.showCenterOfGravity })),
+    updateStructuralLoads: (patch) =>
+      set((s) => ({ structuralLoads: { ...s.structuralLoads, ...patch } })),
     toggleWireframe: () =>
       set((s) => {
         const nextWf = !s.wireframeMode;

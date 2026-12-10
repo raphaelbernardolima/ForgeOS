@@ -11,9 +11,11 @@ import {
   METAL_PROFILES,
   SHOWROOM_TEMPLATES,
   buildParametricScene,
+  createCatalogElement,
   parseCopilotPrompt,
   type CadElement3D,
   type CadTemplateId,
+  type CatalogPresetId,
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
@@ -21,7 +23,7 @@ import {
 import type { BaseMaterial } from '@/core/types';
 import { localStorageRepository } from '@/data/repositories/localStorageRepository';
 
-export type StudioTool = 'select' | 'draw' | 'move' | 'extrude' | 'rotate' | 'measure';
+export type StudioTool = 'select' | 'draw' | 'wall' | 'move' | 'extrude' | 'rotate' | 'measure';
 export type RenderMode = 'pbr' | 'clay' | 'stress' | 'xray' | 'wireframe';
 export type CameraPreset = 'iso' | 'front' | 'top' | 'right';
 export type AppSurfaceMode = 'studio' | 'erp';
@@ -100,7 +102,9 @@ export interface StudioState {
 
   // SketchUp-style freeform modeling actions
   addFreeformElement: (kind: 'beam' | 'box', profileOverride?: MetalProfileType) => void;
+  addCatalogPreset: (presetId: CatalogPresetId) => void;
   addDrawnBeam: (startMm: [number, number, number], endMm: [number, number, number]) => void;
+  addDrawnWall: (startMm: [number, number, number], endMm: [number, number, number]) => void;
   duplicateSelectedElement: () => void;
   arraySelectedElement: (count: number, axis: 0 | 1 | 2, spacingMm: number) => void;
   mirrorSelectedElement: (axis: 'x' | 'z') => void;
@@ -215,7 +219,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set((s) => ({
         activeTool,
         measurePoints: activeTool === 'measure' ? s.measurePoints : [],
-        drawStartPointMm: activeTool === 'draw' ? s.drawStartPointMm : null,
+        drawStartPointMm:
+          activeTool === 'draw' || activeTool === 'wall' ? s.drawStartPointMm : null,
       })),
     setActiveProfileType: (activeProfileType) => set({ activeProfileType }),
     setRenderMode: (renderMode) =>
@@ -403,6 +408,62 @@ export const useStudioStore = create<StudioState>((set, get) => {
         customElements: nextCustom,
         selectedId: newEl.id,
         activeTool: 'move',
+      });
+    },
+
+    addCatalogPreset: (presetId) => {
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const newEl = createCatalogElement(presetId, customElements.length + 1);
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        activeTool: 'move',
+      });
+    },
+
+    addDrawnWall: (startMm, endMm) => {
+      const dx = endMm[0] - startMm[0];
+      const dz = endMm[2] - startMm[2];
+      const lengthMm = Math.hypot(dx, dz);
+      if (lengthMm < 100) return;
+
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const wallH = 2800;
+      const wallT = 150;
+      const yaw = Math.atan2(-dz, dx);
+
+      const newWall: CadElement3D = {
+        id: `custom-wall-${Date.now()}`,
+        name: `Parede (${Math.round(lengthMm)}mm)`,
+        layer: 'custom',
+        positionMm: [
+          Math.round((startMm[0] + endMm[0]) / 2),
+          wallH / 2,
+          Math.round((startMm[2] + endMm[2]) / 2),
+        ],
+        sizeMm: [Math.round(lengthMm), wallH, wallT],
+        rotationRad: [0, yaw, 0],
+        material: 'plaster-white',
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: wallT,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+
+      const nextCustom = [...customElements, newWall];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newWall.id,
+        drawStartPointMm: null,
       });
     },
 

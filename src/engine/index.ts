@@ -87,3 +87,16 @@ export {
 } from './engineering/sheetNesting2D';
 
 export { exportObject3DToGlb } from './cad3d/glbExporter';
+
+export {
+  ARCHITECTURAL_CATALOG,
+  createCatalogElement,
+  type CatalogItemCategory,
+  type CatalogPresetId,
+  type CatalogItemSpec,
+} from './cad3d/architecturalCatalog';
+
+export {
+  getProceduralPbrTextures,
+  type ProceduralPbrSet,
+} from './cad3d/proceduralTextures';

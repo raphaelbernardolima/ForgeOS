@@ -8,6 +8,7 @@ interface CommandPaletteProps {
 }
 
 const EXAMPLE_PROMPTS = [
+  'mansão 12x8m concreto',
   'pergolado 4.5x3m aço corten',
   'escada altura 3m madeira',
   'sala 5x4m concreto',

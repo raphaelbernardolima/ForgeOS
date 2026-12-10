@@ -23,6 +23,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import {
+  ARCHITECTURAL_CATALOG,
   CAD_MATERIAL_LIST,
   MATERIAL_CATEGORIES,
   METAL_PROFILE_LIST,
@@ -31,6 +32,7 @@ import {
   computeEngineeringSummary3D,
   optimizeCutPlan,
   optimizeSheetNesting2D,
+  type CatalogItemCategory,
   type MaterialCategory,
   type MetalProfileType,
   type SceneLayerId,
@@ -59,8 +61,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onOpenBlueprint,
   onOpenForgeQuote,
 }) => {
-  const [tab, setTab] = useState<'design' | 'parts' | 'engineering'>('design');
+  const [tab, setTab] = useState<'design' | 'build' | 'parts' | 'engineering'>('design');
   const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
+  const [catalogCategory, setCatalogCategory] = useState<CatalogItemCategory>('house');
   const [arrayCount, setArrayCount] = useState(4);
   const [arraySpacingMm, setArraySpacingMm] = useState(150);
 
@@ -76,6 +79,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     updateConfig,
     setMaterial,
     toggleLayerVisibility,
+    addCatalogPreset,
     duplicateSelectedElement,
     arraySelectedElement,
     mirrorSelectedElement,
@@ -111,12 +115,13 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     <aside className="flex h-full w-full flex-col border-l border-slate-200/90 bg-white lg:w-[348px] lg:shrink-0">
       {/* Segmented Control Tabs (Apple / Linear style) */}
       <div className="shrink-0 border-b border-slate-100 px-4 py-3">
-        <div className="grid grid-cols-3 rounded-xl bg-slate-100/90 p-1">
+        <div className="grid grid-cols-4 rounded-xl bg-slate-100/90 p-1">
           {(
             [
               { id: 'design', label: 'Design' },
-              { id: 'parts', label: `Peças (${visibleElements.length})` },
-              { id: 'engineering', label: 'Engenharia' },
+              { id: 'build', label: 'Construir' },
+              { id: 'parts', label: `Peças` },
+              { id: 'engineering', label: 'Eng.' },
             ] as const
           ).map((item) => (
             <button
@@ -491,7 +496,63 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </>
         )}
 
-        {/* TAB 2: PEÇAS (OUTLINER + CAMADAS) */}
+        {/* TAB 2: CONSTRUIR DO ZERO (CASAS, MANSÕES & MÓVEIS 1-CLIQUE) */}
+        {tab === 'build' && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setCatalogCategory('house')}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                  catalogCategory === 'house'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Casas & Mansões
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogCategory('furniture')}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                  catalogCategory === 'furniture'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Móveis do Zero
+              </button>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Clique para adicionar à cena 3D e use o <strong>Gizmo (M/P/Q)</strong> ou a tecla{' '}
+              <strong>W</strong> (Erguer Parede) para montar livremente.
+            </p>
+
+            <div className="space-y-2">
+              {ARCHITECTURAL_CATALOG.filter((item) => item.category === catalogCategory).map(
+                (item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => addCatalogPreset(item.id)}
+                    className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="text-xs font-bold text-slate-900">{item.name}</p>
+                      <p className="truncate text-[11px] text-slate-500">{item.description}</p>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-[#E6F0F0] px-2 py-1 font-mono text-[10px] font-bold text-[#0F3D3E]">
+                      + Add
+                    </span>
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: PEÇAS (OUTLINER + CAMADAS) */}
         {tab === 'parts' && (
           <>
             <section className="rounded-xl border border-slate-200/80 bg-white p-3.5">

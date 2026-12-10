@@ -32,6 +32,7 @@ export const MECHANICAL_PROPERTIES: Record<BaseMaterial, MechanicalProperties> =
   'mdf-graphite': { youngsModulusMPa: 3_500, yieldStrengthMPa: 22 },
   'clear-glass': { youngsModulusMPa: 70_000, yieldStrengthMPa: 45 },
   'smoked-glass': { youngsModulusMPa: 70_000, yieldStrengthMPa: 45 },
+  'pool-water': { youngsModulusMPa: 2_200, yieldStrengthMPa: 100 },
 };
 
 export interface ElementStressResult {

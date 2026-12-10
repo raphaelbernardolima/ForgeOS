@@ -9,14 +9,16 @@ import {
 } from '@/engine';
 
 describe('ForgeOS Universal 3D CAD Kernel (Multi-Domain Assemblies)', () => {
-  it('exposes 12 universal physical PBR materials across Metals, Architecture, and Wood & Glass', () => {
-    expect(CAD_MATERIAL_LIST.length).toBe(12);
+  it('exposes 13 universal physical PBR materials including pool water, glass, oak wood, and concrete', () => {
+    expect(CAD_MATERIAL_LIST.length).toBe(13);
     expect(CAD_MATERIAL_LIST.some((m) => m.id === 'clear-glass' && m.transparent)).toBe(true);
+    expect(CAD_MATERIAL_LIST.some((m) => m.id === 'pool-water' && m.transparent)).toBe(true);
     expect(CAD_MATERIAL_LIST.some((m) => m.id === 'oak-wood')).toBe(true);
     expect(CAD_MATERIAL_LIST.some((m) => m.id === 'concrete')).toBe(true);
   });
 
   it.each<CadTemplateId>([
+    'modern-mansion',
     'pergola-arch',
     'stair-spine',
     'room-studio',

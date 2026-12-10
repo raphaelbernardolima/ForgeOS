@@ -177,6 +177,20 @@ export const CAD_MATERIALS: Record<BaseMaterial, MaterialSpec> = {
     opacity: 0.5,
     description: 'Vidro temperado fumê com controle solar para arquitetura contemporânea.',
   },
+  'pool-water': {
+    id: 'pool-water',
+    category: 'architecture',
+    label: 'Água de Piscina',
+    shortLabel: 'Água',
+    densityKgPerM3: 1000,
+    pricePerKgBRL: 0.05,
+    colorHex: '#0284C7',
+    metalness: 0.12,
+    roughness: 0.06,
+    transparent: true,
+    opacity: 0.82,
+    description: 'Espelho d’água refletivo com cáusticas para piscinas e projetos paisagísticos.',
+  },
 };
 
 export const CAD_MATERIAL_LIST: MaterialSpec[] = Object.values(CAD_MATERIALS);

@@ -2,6 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { parseCopilotPrompt } from '@/engine';
 
 describe('ForgeOS Copilot — Deterministic Text-to-3D Parser', () => {
+  it('parses contemporary mansion prompt in Portuguese', () => {
+    const action = parseCopilotPrompt('mansão 12x8m concreto');
+    expect(action.kind).toBe('build-assembly');
+    if (action.kind === 'build-assembly') {
+      expect(action.template).toBe('modern-mansion');
+      expect(action.widthMm).toBe(12000);
+      expect(action.depthMm).toBe(8000);
+    }
+  });
+
   it('parses pergola prompt with dimensions in meters and corten steel material', () => {
     const action = parseCopilotPrompt('pergolado 5x3m aço corten');
     expect(action.kind).toBe('build-assembly');

@@ -3,6 +3,7 @@ import type * as THREE from 'three';
 import {
   Box,
   Briefcase,
+  BrickWall,
   Camera,
   ChevronDown,
   Columns3,
@@ -190,6 +191,7 @@ export const CadStudioWorkspace: React.FC = () => {
       const toolMap: Record<string, StudioTool> = {
         v: 'select',
         l: 'draw',
+        w: 'wall',
         m: 'move',
         p: 'extrude',
         s: 'extrude',
@@ -529,6 +531,15 @@ export const CadStudioWorkspace: React.FC = () => {
                 onClick={() => setTool('select')}
               >
                 <MousePointer2 className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
+                active={activeTool === 'wall'}
+                label="Erguer Parede 3D"
+                shortcut="W"
+                onClick={() => setTool('wall')}
+              >
+                <BrickWall className="h-4 w-4" />
               </FloatingToolButton>
 
               <FloatingToolButton

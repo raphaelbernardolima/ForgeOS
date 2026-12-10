@@ -10,12 +10,14 @@ import { computeProfileSectionAreaMm2, type MetalProfileType } from './profiles'
 import {
   buildFurnitureShelfAssembly,
   buildMezzanineAssembly,
+  buildModernMansionAssembly,
   buildPergolaAssembly,
   buildRoomStudioAssembly,
   buildStairSpineAssembly,
 } from './assemblies';
 
 export type CadTemplateId =
+  | 'modern-mansion'
   | 'pergola-arch'
   | 'stair-spine'
   | 'room-studio'
@@ -112,6 +114,9 @@ export function computeElementMassKg(el: CadElement3D): number {
 export function buildParametricScene(config: ParametricModelConfig): CadElement3D[] {
   if (config.template === 'blank-canvas') {
     return [];
+  }
+  if (config.template === 'modern-mansion') {
+    return buildModernMansionAssembly(config);
   }
   if (config.template === 'pergola-arch') {
     return buildPergolaAssembly(config);

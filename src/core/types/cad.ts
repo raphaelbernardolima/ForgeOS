@@ -21,7 +21,8 @@ export type BaseMaterial =
   | 'oak-wood'
   | 'mdf-graphite'
   | 'clear-glass'
-  | 'smoked-glass';
+  | 'smoked-glass'
+  | 'pool-water';
 
 export interface GenesPeca {
   // Continuous geometric parameters

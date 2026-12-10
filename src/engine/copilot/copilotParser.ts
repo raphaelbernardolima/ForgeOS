@@ -97,6 +97,17 @@ export function parseCopilotPrompt(rawPrompt: string): CopilotAction {
   const dims = extractDimensionsMm(text);
 
   // 1. Assembly Generators
+  if (/mans[aã]o|villa|casa\s*moderna|sobrado|mansion/.test(text)) {
+    return {
+      kind: 'build-assembly',
+      template: 'modern-mansion',
+      widthMm: dims.widthMm ?? dims.singleMm ?? 9600,
+      depthMm: dims.depthOrHeightMm ?? 6400,
+      material,
+      summary: `Mansão Contemporânea 2 Pavimentos (${dims.widthMm ?? dims.singleMm ?? 9600}×${dims.depthOrHeightMm ?? 6400} mm)`,
+    };
+  }
+
   if (/pergolado|pergola/.test(text)) {
     return {
       kind: 'build-assembly',

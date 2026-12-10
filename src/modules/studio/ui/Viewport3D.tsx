@@ -3,10 +3,12 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
 import {
   ContactShadows,
   Edges,
+  Environment,
   GizmoHelper,
   GizmoViewport,
   Grid,
   Html,
+  Lightformer,
   Line,
   OrbitControls,
   Sky,
@@ -29,6 +31,7 @@ import {
   CAD_MATERIALS,
   analyzeStructure,
   computeMeasure3D,
+  getProceduralPbrTextures,
   getProfile2DPolygonMm,
   type CadElement3D,
 } from '@/engine';
@@ -158,6 +161,10 @@ const CadMesh: React.FC<CadMeshProps> = ({
   const [hovered, setHovered] = useState(false);
   const mat = CAD_MATERIALS[element.material];
   const extrudedGeometry = useProfileGeometry(element);
+  const pbrTextures = useMemo(
+    () => (renderMode === 'pbr' ? getProceduralPbrTextures(element.material) : null),
+    [renderMode, element.material],
+  );
 
   useEffect(() => {
     return () => {
@@ -260,12 +267,21 @@ const CadMesh: React.FC<CadMeshProps> = ({
     return <boxGeometry args={size} />;
   };
 
+  const isGlassOrWater =
+    renderMode === 'pbr' &&
+    (element.material === 'clear-glass' ||
+      element.material === 'smoked-glass' ||
+      element.material === 'pool-water');
+
+  const showCrispEdges =
+    isSelected || hovered || isClay || isWireframe || isXray;
+
   const meshNode = (
     <mesh
       ref={meshRef}
       position={pos}
       rotation={element.rotationRad}
-      castShadow
+      castShadow={!isGlassOrWater}
       receiveShadow
       onClick={handleClick}
       onPointerOver={(e) => {
@@ -279,18 +295,52 @@ const CadMesh: React.FC<CadMeshProps> = ({
       }}
     >
       {renderGeometry()}
-      <meshStandardMaterial
-        color={baseColor}
-        metalness={isClay ? 0.05 : mat.metalness}
-        roughness={isClay ? 0.88 : mat.roughness}
-        transparent={isXray || Boolean(mat.transparent)}
-        opacity={isXray ? 0.35 : (mat.opacity ?? 1)}
-        wireframe={isWireframe}
-        clippingPlanes={clippingPlanes}
-        clipShadows
-        side={clippingPlanes.length > 0 ? THREE.DoubleSide : THREE.FrontSide}
-      />
-      <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
+      {isGlassOrWater ? (
+        <meshPhysicalMaterial
+          color={element.material === 'pool-water' ? '#0EA5E9' : mat.colorHex}
+          map={pbrTextures?.map ?? null}
+          bumpMap={pbrTextures?.bumpMap ?? null}
+          bumpScale={element.material === 'pool-water' ? 0.015 : 0}
+          roughness={element.material === 'pool-water' ? 0.08 : 0.05}
+          metalness={0.05}
+          transmission={element.material === 'pool-water' ? 0.35 : 0.86}
+          ior={element.material === 'pool-water' ? 1.33 : 1.5}
+          thickness={0.35}
+          clearcoat={1}
+          clearcoatRoughness={0.05}
+          transparent
+          opacity={element.material === 'pool-water' ? 0.86 : 0.92}
+          envMapIntensity={1.6}
+          clippingPlanes={clippingPlanes}
+          clipShadows
+          side={THREE.DoubleSide}
+        />
+      ) : (
+        <meshStandardMaterial
+          color={pbrTextures && !isSelected ? '#FFFFFF' : baseColor}
+          map={!isSelected ? (pbrTextures?.map ?? null) : null}
+          bumpMap={!isSelected ? (pbrTextures?.bumpMap ?? null) : null}
+          bumpScale={
+            element.material === 'terracotta-brick'
+              ? 0.025
+              : element.material === 'concrete' || element.material === 'oak-wood'
+                ? 0.014
+                : 0.006
+          }
+          metalness={isClay ? 0.05 : mat.metalness}
+          roughness={isClay ? 0.88 : mat.roughness}
+          envMapIntensity={renderMode === 'pbr' ? 1.25 : 0.5}
+          transparent={isXray || Boolean(mat.transparent)}
+          opacity={isXray ? 0.35 : (mat.opacity ?? 1)}
+          wireframe={isWireframe}
+          clippingPlanes={clippingPlanes}
+          clipShadows
+          side={clippingPlanes.length > 0 ? THREE.DoubleSide : THREE.FrontSide}
+        />
+      )}
+      {showCrispEdges && (
+        <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
+      )}
     </mesh>
   );
 
@@ -364,6 +414,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     clearMeasure,
     setDrawStartPoint,
     addDrawnBeam,
+    addDrawnWall,
     transformElement,
   } = useStudioStore();
 
@@ -409,7 +460,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const heightM = config.heightMm * MM_TO_M;
   const gizmoMode = toolToGizmoMode(activeTool);
   const measureMode = activeTool === 'measure';
-  const drawMode = activeTool === 'draw';
+  const wallMode = activeTool === 'wall';
+  const drawMode = activeTool === 'draw' || wallMode;
 
   const snapPt = (xMm: number, zMm: number): [number, number, number] => [
     Math.round(xMm / snapMm) * snapMm,
@@ -429,11 +481,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const dx = drawHoverPtMm[0] - drawStartPointMm[0];
       const dz = drawHoverPtMm[2] - drawStartPointMm[2];
       const len = Math.hypot(dx, dz) || 1;
-      addDrawnBeam(drawStartPointMm, [
+      const endPt: [number, number, number] = [
         drawStartPointMm[0] + (dx / len) * mm,
         drawStartPointMm[1],
         drawStartPointMm[2] + (dz / len) * mm,
-      ]);
+      ];
+      if (wallMode) addDrawnWall(drawStartPointMm, endPt);
+      else addDrawnBeam(drawStartPointMm, endPt);
       setDrawHoverPtMm(null);
     } else if (selectedId) {
       const target = customElements.find((el) => el.id === selectedId);
@@ -482,8 +536,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
               {drawStartPointMm
-                ? `Clique no ponto final (${drawPreviewLenMm} mm) ou digite no VCB`
-                : 'Desenhar Perfil: clique no ponto inicial no grid'}
+                ? `${wallMode ? 'Parede' : 'Perfil'}: clique no fim (${drawPreviewLenMm} mm) ou digite no VCB`
+                : wallMode
+                  ? 'Erguer Parede (W): clique no ponto inicial no grid'
+                  : 'Desenhar Perfil (L): clique no ponto inicial no grid'}
             </span>
             <button
               type="button"
@@ -856,12 +912,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       <Canvas
         shadows
         dpr={[1, 2]}
-        gl={{ preserveDrawingBuffer: true, antialias: true, localClippingEnabled: true }}
-        camera={{ position: [4.2, 2.8, 4.8], fov: 38, near: 0.05, far: 120 }}
+        gl={{
+          preserveDrawingBuffer: true,
+          antialias: true,
+          localClippingEnabled: true,
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.12,
+        }}
+        camera={{ position: [5.5, 3.6, 6.8], fov: 38, near: 0.05, far: 160 }}
         onPointerMissed={() => {
           if (!measureMode && !drawMode) setSelectedId(null);
         }}
       >
+        {/* Procedural Photorealistic ArchViz Environment (Zero external CDN dependency!) */}
+        <Environment resolution={256} frames={1}>
+          <Lightformer
+            form="rect"
+            intensity={2.2}
+            color="#FFFFFF"
+            position={[0, 10, 0]}
+            rotation={[Math.PI / 2, 0, 0]}
+            scale={[20, 20, 1]}
+          />
+          <Lightformer
+            form="circle"
+            intensity={3.0}
+            color="#FFF7ED"
+            position={[10, 7, 8]}
+            scale={6}
+          />
+          <Lightformer
+            form="rect"
+            intensity={1.1}
+            color="#DBEAFE"
+            position={[-10, 4, -8]}
+            rotation={[0, Math.PI / 4, 0]}
+            scale={[14, 8, 1]}
+          />
+          <Lightformer
+            form="rect"
+            intensity={0.5}
+            color="#E2E8F0"
+            position={[0, -5, 0]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={[30, 30, 1]}
+          />
+        </Environment>
         {sunStudyEnabled ? (
           <Sky distance={450000} sunPosition={sunPosition} inclination={0.49} azimuth={0.25} />
         ) : (
@@ -918,7 +1014,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 if (!drawStartPointMm) {
                   setDrawStartPoint(pt);
                 } else {
-                  addDrawnBeam(drawStartPointMm, pt);
+                  if (wallMode) addDrawnWall(drawStartPointMm, pt);
+                  else addDrawnBeam(drawStartPointMm, pt);
                   setDrawHoverPtMm(null);
                 }
               }

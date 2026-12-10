@@ -1,0 +1,63 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { useStudioStore } from '@/core/store/useStudioStore';
+
+describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useStudioStore.getState().resetScene();
+    useStudioStore.setState({ past: [], future: [], selectedId: null });
+  });
+
+  it('supports undo and redo on parametric dimension changes', () => {
+    const store = useStudioStore.getState();
+    const initialWidth = store.config.widthMm;
+
+    store.updateConfig({ widthMm: 4200 });
+    expect(useStudioStore.getState().config.widthMm).toBe(4200);
+    expect(useStudioStore.getState().past.length).toBe(1);
+
+    useStudioStore.getState().undo();
+    expect(useStudioStore.getState().config.widthMm).toBe(initialWidth);
+    expect(useStudioStore.getState().future.length).toBe(1);
+
+    useStudioStore.getState().redo();
+    expect(useStudioStore.getState().config.widthMm).toBe(4200);
+  });
+
+  it('adds, nudges, extrudes, and deletes freeform SketchUp elements with snapping', () => {
+    useStudioStore.getState().setSnapMm(50);
+    useStudioStore.getState().addFreeformElement('box');
+
+    const added = useStudioStore.getState().customElements[0];
+    expect(added).toBeDefined();
+    expect(useStudioStore.getState().selectedId).toBe(added.id);
+
+    const prevX = added.positionMm[0];
+    useStudioStore.getState().nudgeSelectedElement(0, 50);
+    expect(useStudioStore.getState().customElements[0].positionMm[0]).toBe(prevX + 50);
+
+    const prevW = useStudioStore.getState().customElements[0].sizeMm[0];
+    useStudioStore.getState().extrudeSelectedElement(0, 100);
+    expect(useStudioStore.getState().customElements[0].sizeMm[0]).toBe(prevW + 100);
+
+    useStudioStore.getState().deleteSelectedElement();
+    expect(useStudioStore.getState().customElements.length).toBe(0);
+    expect(useStudioStore.getState().selectedId).toBeNull();
+  });
+
+  it('exports and imports .forge JSON project files cleanly', () => {
+    useStudioStore.getState().updateConfig({ widthMm: 5000, material: 'corten-steel' });
+    useStudioStore.getState().addFreeformElement('beam');
+
+    const exported = useStudioStore.getState().exportForgeJson();
+    useStudioStore.getState().resetScene();
+    expect(useStudioStore.getState().config.widthMm).toBe(3500);
+    expect(useStudioStore.getState().customElements.length).toBe(0);
+
+    const ok = useStudioStore.getState().importForgeJson(exported);
+    expect(ok).toBe(true);
+    expect(useStudioStore.getState().config.widthMm).toBe(5000);
+    expect(useStudioStore.getState().config.material).toBe('corten-steel');
+    expect(useStudioStore.getState().customElements.length).toBe(1);
+  });
+});

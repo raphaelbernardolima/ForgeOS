@@ -6,30 +6,40 @@
   --font-mono: 'JetBrains Mono', monospace;
 }
 
+:root {
+  --forge-primary: #0F3D3E;
+  --forge-primary-hover: #0B2F30;
+  --forge-primary-subtle: #E6F0F0;
+  --forge-canvas: #F8FAFC;
+  --forge-panel: #FFFFFF;
+  --forge-viewport: #E8EEF3;
+  --forge-border: #CBD5E1;
+  --forge-text: #0F172A;
+  --forge-text-muted: #475569;
+}
+
 html {
   scroll-behavior: smooth;
 }
 
-/* Scrollbars discretos e industriais */
+/* Scrollbars técnicos e limpos (ForgeFlow) */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090b10;
+  background: #F1F5F9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #272e3d;
+  background: #CBD5E1;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #f97316;
+  background: #0F3D3E;
 }
 
 /* ==========================================================================
-   ESTILOS DE IMPRESSÃO PROFISSIONAL (A4 - PROPOSTA COMERCIAL & FICHA DE FÁBRICA)
-   Garante fundo 100% branco limpo, contraste WCAG, sem gasto de tinta e sem
-   elementos de interface vazando para o PDF.
+   ESTILOS DE IMPRESSÃO PROFISSIONAL (A4 - PROPOSTA COMERCIAL & FICHA TÉCNICA)
    ========================================================================== */
 @media print {
   html, body {
@@ -41,7 +51,6 @@ html {
     print-color-adjust: exact !important;
   }
 
-  /* Oculta tudo que não faz parte do documento imprimível */
   body * {
     visibility: hidden;
   }
@@ -73,7 +82,6 @@ html {
     margin: 8mm 10mm;
   }
 
-  /* Previne quebras de linha feias no meio de tabelas ou blocos técnicos */
   .page-break-inside-avoid {
     break-inside: avoid !important;
     page-break-inside: avoid !important;

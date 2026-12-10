@@ -4,10 +4,13 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-Unit%20Tests-6E9F18?style=flat-square&logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-60%20tests-6E9F18?style=flat-square&logo=vitest&logoColor=white)
+![Three.js](https://img.shields.io/badge/Three.js-CAD%203D%20PBR-0F3D3E?style=flat-square&logo=threedotjs&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-0F3D3E?style=flat-square)
 
-**ForgeOS** é um **Estúdio CAD Paramétrico e Plataforma Modular para Modelagem Estrutural e Serralheria de Precisão** — projetado para evoluir para um ambiente de modelagem 2D/3D próprio (estilo SketchUp) alinhado ao design system **ForgeFlow (Figma)**, com cálculos automáticos de engenharia (metros lineares, massa em kg, cordão de solda e custo) e módulos operacionais desacoplados.
+**ForgeOS** é um **Estúdio CAD 3D Universal, Motor de Engenharia Estrutural em Tempo Real e Plataforma de Fabricação** — construído com React 19, TypeScript Strict, Three.js (`@react-three/fiber` + `@react-three/drei`) e Zustand, com UX minimalista inspirada em **Figma / Shapr3D / ForgeFlow**.
+
+Modele **Arquitetura, Estruturas Metálicas, Mobiliário, Serralheria ou Projetos Livres em 3D**, com análise estrutural Euler-Bernoulli (NBR 8800), Vista Explodida animada, Estudo Solar físico, Corte Arquitetônico 3D, Otimizador 1D (barras de 6m) + 2D (chapas), **Forge Copilot (`Ctrl+K` Text-to-3D)** e exportação nativa para **`.GLB`, `.STL`, `.DXF`, `.CSV`, Prancha Técnica A4 e `.forge`**.
 
 ---
 

@@ -11,6 +11,24 @@ Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo segu
 
 ---
 
+## [1.0.0] - 2026-12-09
+
+### Added
+- **Estúdio CAD 3D Universal (Three.js + R3F + Drei + Zustand)**:
+  - **12 Materiais PBR Universais**: Metais (Aço Carbono, Alumínio, Aço Corten, Latão), Arquitetura (Concreto, Alvenaria, Tijolo, Mármore) e Madeira & Vidro (Carvalho, MDF Grafite, Vidro Temperado transparente, Vidro Fumê).
+  - **8 Geradores Paramétricos Multi-Domínio + Showroom**: Pergolado Bioclimático, Escada Espinha de Peixe (Fórmula de Blondel), Ambiente/Sala Arquitetônica, Mezanino Industrial (Viga I), Estante Industrial, Portão G-750 Vanguard, Guarda-Corpo NBR 14718 e Canvas Livre 3D.
+  - **Modelagem Direta Estilo SketchUp**: Perfis metálicos extrudados reais (`Metalon`, `Cantoneira L`, `Perfil U`, `Viga I`, `Tubo Redondo`), Desenhar Perfil no 3D (`L`), **VCB (Value Control Box)** numérico, Gizmo 3D (`M/P/Q`), Trena 3D (`T`), Array Linear, Espelho X, Outliner interativo e Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+  - **Forge Copilot Text-to-3D (`Ctrl+K`)**: motor determinístico offline para construir estruturas 3D por linguagem natural.
+  - **Engenharia em Tempo Real**: Análise Estrutural Euler-Bernoulli com **Heatmap de Tensão/Flecha (NBR 8800)**, **Otimizador de Corte 1D (barras 6m)**, **Otimizador 2D de Chapas (MDF/Vidro/Aço)** e **Prancha Técnica A4**.
+  - **Cinema & Apresentação**: Vista Explodida (`0% → 100%`), Estudo Solar físico (`6h–18h`), Corte Arquitetônico 3D (`Section Plane`), Modo Cinema 360° e **Orçamento Detalhado ForgeFlow (Figma)**.
+  - **Persistência & Exportação**: Hub Multi-Projetos (IndexedDB com thumbnails 3D) e exportadores `.GLB` (AR/Blender), `.STL`, `.DXF` (AutoCAD), `.CSV`, `.PNG` e `.forge`.
+  - **Suíte QA**: 12 arquivos de teste, **60 testes unitários** passando no Vitest.
+
+### Changed
+- **Redesign Completo de UX/UI (ForgeFlow × Shapr3D × Figma)**: header minimalista com barra Copilot central e popover de Exportação, dock lateral flutuante glassmórfica com tooltips de atalhos, barra inferior flutuante de Câmera/Render/Ambiente com sliders contextuais e Inspector em 3 abas (`Design`, `Peças`, `Engenharia`).
+
+---
+
 ## [0.2.0] - 2026-12-09
 
 ### Added

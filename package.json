@@ -1,8 +1,8 @@
 {
   "name": "forgeos",
   "private": true,
-  "version": "0.2.0",
-  "description": "ForgeOS — Parametric CAD Studio & Operational Platform for Metalwork & Architecture",
+  "version": "1.0.0",
+  "description": "ForgeOS — Universal 3D CAD Studio, Real-Time Structural Engineering & Fabrication Platform",
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",

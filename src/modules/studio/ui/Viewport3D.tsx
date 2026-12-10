@@ -15,6 +15,17 @@ import {
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
+  Expand,
+  Film,
+  Grid3x3,
+  Ruler,
+  Scissors,
+  ShieldAlert,
+  ShieldCheck,
+  Sun,
+  X,
+} from 'lucide-react';
+import {
   CAD_MATERIALS,
   analyzeStructure,
   computeMeasure3D,
@@ -35,10 +46,10 @@ const CAMERA_PRESETS: Record<
   CameraPreset,
   { pos: [number, number, number]; target: [number, number, number] }
 > = {
-  iso: { pos: [3.6, 2.4, 4.2], target: [0, 1.05, 0] },
-  front: { pos: [0, 1.15, 5.0], target: [0, 1.05, 0] },
-  top: { pos: [0, 5.8, 0.01], target: [0, 0, 0] },
-  right: { pos: [5.0, 1.15, 0], target: [0, 1.05, 0] },
+  iso: { pos: [4.2, 2.8, 4.8], target: [0, 1.1, 0] },
+  front: { pos: [0, 1.25, 5.4], target: [0, 1.1, 0] },
+  top: { pos: [0, 6.2, 0.01], target: [0, 0, 0] },
+  right: { pos: [5.4, 1.25, 0], target: [0, 1.1, 0] },
 };
 
 function toolToGizmoMode(tool: StudioTool): 'translate' | 'scale' | 'rotate' | null {
@@ -69,9 +80,6 @@ const CameraRig: React.FC<{
   return null;
 };
 
-/**
- * Builds real extruded Three.js BufferGeometry for L-Angle, U-Channel, and I-Beam profiles.
- */
 function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null {
   return useMemo(() => {
     const p = element.profileType;
@@ -317,6 +325,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
   const [vcbInput, setVcbInput] = useState('');
+  const [activePopover, setActivePopover] = useState<'sun' | 'cut' | 'explode' | null>(null);
 
   const {
     config,
@@ -327,12 +336,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     renderMode,
     selectedId,
     snapMm,
+    setTool,
     setSelectedId,
     setRenderMode,
     cameraPreset,
     cameraRevision,
+    setCameraPreset,
     showDimensions,
     showGrid,
+    toggleDimensions,
+    toggleGrid,
     measurePoints,
     drawStartPointMm,
     sunStudyEnabled,
@@ -341,6 +354,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     sectionCutHeightMm,
     explodeFactor,
     cinemaMode,
+    toggleSunStudy,
+    setSunHour,
+    toggleSectionCut,
+    setSectionCutHeightMm,
     setExplodeFactor,
     toggleCinemaMode,
     addMeasurePoint,
@@ -350,29 +367,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     transformElement,
   } = useStudioStore();
 
-  const structuralReport = useMemo(() => {
-    if (renderMode !== 'stress') return null;
-    return analyzeStructure(
-      [...parametricElements, ...customElements].filter(
-        (el) => el.visible && !hiddenLayers[el.layer],
-      ),
-    );
-  }, [renderMode, parametricElements, customElements, hiddenLayers]);
-
-  const clippingPlanes = useMemo(() => {
-    if (!sectionCutEnabled) return [];
-    return [new THREE.Plane(new THREE.Vector3(0, -1, 0), sectionCutHeightMm * MM_TO_M)];
-  }, [sectionCutEnabled, sectionCutHeightMm]);
-
-  const sunPosition = useMemo<[number, number, number]>(() => {
-    // Map sunHour (6..18) to realistic solar arc (east -> zenith -> west)
-    const t = (sunHour - 6) / 12; // 0..1
-    const elevation = Math.sin(t * Math.PI) * 14 + 1.5;
-    const x = -Math.cos(t * Math.PI) * 14;
-    const z = 7;
-    return [x, elevation, z];
-  }, [sunHour]);
-
   const allElements = useMemo(
     () =>
       [...parametricElements, ...customElements].filter(
@@ -381,7 +375,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     [parametricElements, customElements, hiddenLayers],
   );
 
-  // Geometric center of mass for smooth radial Exploded View
+  const structuralReport = useMemo(() => {
+    if (renderMode !== 'stress') return null;
+    return analyzeStructure(allElements);
+  }, [renderMode, allElements]);
+
   const sceneCenterMm = useMemo<[number, number, number]>(() => {
     if (allElements.length === 0) return [0, 1000, 0];
     let sx = 0;
@@ -394,6 +392,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
     return [sx / allElements.length, sy / allElements.length, sz / allElements.length];
   }, [allElements]);
+
+  const clippingPlanes = useMemo(() => {
+    if (!sectionCutEnabled) return [];
+    return [new THREE.Plane(new THREE.Vector3(0, -1, 0), sectionCutHeightMm * MM_TO_M)];
+  }, [sectionCutEnabled, sectionCutHeightMm]);
+
+  const sunPosition = useMemo<[number, number, number]>(() => {
+    const t = (sunHour - 6) / 12;
+    const elevation = Math.sin(t * Math.PI) * 14 + 1.5;
+    const x = -Math.cos(t * Math.PI) * 14;
+    return [x, elevation, 7];
+  }, [sunHour]);
 
   const widthM = config.widthMm * MM_TO_M;
   const heightM = config.heightMm * MM_TO_M;
@@ -419,12 +429,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const dx = drawHoverPtMm[0] - drawStartPointMm[0];
       const dz = drawHoverPtMm[2] - drawStartPointMm[2];
       const len = Math.hypot(dx, dz) || 1;
-      const targetEnd: [number, number, number] = [
+      addDrawnBeam(drawStartPointMm, [
         drawStartPointMm[0] + (dx / len) * mm,
         drawStartPointMm[1],
         drawStartPointMm[2] + (dz / len) * mm,
-      ];
-      addDrawnBeam(drawStartPointMm, targetEnd);
+      ]);
       setDrawHoverPtMm(null);
     } else if (selectedId) {
       const target = customElements.find((el) => el.id === selectedId);
@@ -465,79 +474,274 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   return (
     <div
       ref={canvasContainerRef}
-      className="relative h-full w-full select-none overflow-hidden bg-[#E8EEF3]"
+      className="relative h-full w-full select-none overflow-hidden bg-gradient-to-b from-[#EDF2F7] to-[#E2E8F0]"
     >
-      {/* Top-left Model Badge + Active Tool Prompt */}
-      <div className="pointer-events-none absolute left-4 top-4 z-10 flex flex-wrap items-center gap-2">
-        <span className="border border-slate-300/90 bg-white/95 px-2.5 py-1 font-mono text-[11px] font-semibold tracking-wider text-slate-800 shadow-xs backdrop-blur-sm">
-          MODEL: {config.modelCode}
-        </span>
-        <span className="border border-slate-300/90 bg-white/90 px-2 py-1 font-mono text-[11px] text-slate-600 backdrop-blur-sm">
-          {config.widthMm} × {config.heightMm} mm
-        </span>
-
+      {/* Contextual Active Mode Pill (Top-Center — only appears when Drawing, Measuring, or Stress FEA) */}
+      <div className="pointer-events-none absolute left-1/2 top-4 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
         {drawMode && (
-          <span className="border border-[#0F3D3E] bg-[#0F3D3E] px-2.5 py-1 font-mono text-[11px] font-semibold text-white">
-            DESENHAR PERFIL (L):{' '}
-            {drawStartPointMm
-              ? `Clique no ponto final (${drawPreviewLenMm} mm) ou digite no VCB`
-              : 'Clique no ponto inicial no grid'}
-          </span>
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>
+              {drawStartPointMm
+                ? `Clique no ponto final (${drawPreviewLenMm} mm) ou digite no VCB`
+                : 'Desenhar Perfil: clique no ponto inicial no grid'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setTool('select')}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+              title="Cancelar (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
 
         {measureMode && (
-          <span className="pointer-events-auto flex items-center gap-2 border border-[#0F3D3E] bg-[#0F3D3E] px-2.5 py-1 font-mono text-[11px] font-semibold text-white">
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
-              TRENA 3D:{' '}
               {measurePoints.length === 0
-                ? 'Clique no ponto A'
+                ? 'Trena 3D: clique no Ponto A'
                 : measurePoints.length === 1
-                  ? 'Clique no ponto B'
-                  : `${measureResult?.distanceMm ?? 0} mm`}
+                  ? 'Trena 3D: clique no Ponto B'
+                  : `Distância exata: ${measureResult?.distanceMm ?? 0} mm`}
             </span>
             {measurePoints.length > 0 && (
               <button
                 type="button"
                 onClick={clearMeasure}
-                className="underline opacity-85 hover:opacity-100"
+                className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] hover:bg-white/25"
               >
                 Limpar
               </button>
             )}
-          </span>
+            <button
+              type="button"
+              onClick={() => setTool('select')}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+              title="Sair (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {structuralReport && !cinemaMode && (
+          <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-2 text-xs shadow-lg backdrop-blur-md">
+            <div className="flex items-center gap-1.5">
+              {structuralReport.overallStatus === 'safe' ? (
+                <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              ) : (
+                <ShieldAlert className="h-4 w-4 text-amber-500" />
+              )}
+              <span className="font-semibold text-slate-900">NBR 8800</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-white ${
+                  structuralReport.overallStatus === 'safe'
+                    ? 'bg-emerald-600'
+                    : structuralReport.overallStatus === 'warning'
+                      ? 'bg-amber-500'
+                      : 'bg-red-600'
+                }`}
+              >
+                {structuralReport.overallStatus === 'safe'
+                  ? 'Seguro'
+                  : structuralReport.overallStatus === 'warning'
+                    ? 'Atenção'
+                    : 'Crítico'}
+              </span>
+            </div>
+            <span className="h-3.5 w-px bg-slate-200" />
+            <span className="font-mono text-[11px] text-slate-600">
+              Flecha Máx: <strong className="text-slate-900">{structuralReport.maxDeflectionMm} mm</strong>
+            </span>
+            <span className="font-mono text-[11px] text-slate-600">
+              FS Mín: <strong className="text-slate-900">{structuralReport.minSafetyFactor}×</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setRenderMode('pbr')}
+              className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              title="Sair do modo Stress"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Top-right Render Mode Switcher (PBR / Clay / Stress FEA / X-Ray / WF) + Explode Slider */}
-      <div className="absolute right-4 top-4 z-10 flex flex-col items-end gap-2">
-        {cinemaMode ? (
+      {/* Cinema Mode Floating Exit Pill */}
+      {cinemaMode && (
+        <div className="absolute right-5 top-5 z-20">
           <button
             type="button"
             onClick={toggleCinemaMode}
-            className="border border-[#0F3D3E] bg-[#0F3D3E] px-3 py-1.5 font-mono text-[11px] font-bold text-white shadow-md hover:bg-[#0B2F30]"
+            className="flex items-center gap-2 rounded-full bg-[#0F3D3E] px-4 py-2 text-xs font-semibold text-white shadow-xl transition-transform hover:scale-105"
           >
+            <X className="h-3.5 w-3.5" />
             Sair do Modo Cinema 360°
           </button>
-        ) : (
-          <>
-            <div className="hidden items-center border border-slate-300/90 bg-white/95 p-0.5 shadow-xs backdrop-blur-sm sm:flex">
+        </div>
+      )}
+
+      {/* Bottom-Center Floating Glassmorphic Control Dock (Spline / Shapr3D style) */}
+      {!cinemaMode && (
+        <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
+          {/* Contextual Popover Slider (only shown when user opens Sun, Cut, or Explode) */}
+          {activePopover && (
+            <div className="flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-xl backdrop-blur-md">
+              {activePopover === 'sun' && (
+                <>
+                  <Sun className="h-4 w-4 text-amber-500" />
+                  <span className="text-xs font-semibold text-slate-700">Estudo Solar</span>
+                  <input
+                    type="range"
+                    min={6}
+                    max={18}
+                    step={0.5}
+                    value={sunHour}
+                    onChange={(e) => {
+                      if (!sunStudyEnabled) toggleSunStudy();
+                      setSunHour(Number(e.target.value));
+                    }}
+                    className="w-32 accent-[#0F3D3E]"
+                  />
+                  <span className="w-10 font-mono text-xs font-bold text-[#0F3D3E]">
+                    {Math.floor(sunHour)}:{sunHour % 1 === 0 ? '00' : '30'}
+                  </span>
+                  {sunStudyEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleSunStudy();
+                        setActivePopover(null);
+                      }}
+                      className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
+                    >
+                      Desligar
+                    </button>
+                  )}
+                </>
+              )}
+
+              {activePopover === 'cut' && (
+                <>
+                  <Scissors className="h-4 w-4 text-[#0F3D3E]" />
+                  <span className="text-xs font-semibold text-slate-700">Corte 3D</span>
+                  <input
+                    type="range"
+                    min={300}
+                    max={3500}
+                    step={50}
+                    value={sectionCutHeightMm}
+                    onChange={(e) => {
+                      if (!sectionCutEnabled) toggleSectionCut();
+                      setSectionCutHeightMm(Number(e.target.value));
+                    }}
+                    className="w-32 accent-[#0F3D3E]"
+                  />
+                  <span className="w-14 font-mono text-xs font-bold text-[#0F3D3E]">
+                    {sectionCutHeightMm}mm
+                  </span>
+                  {sectionCutEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        toggleSectionCut();
+                        setActivePopover(null);
+                      }}
+                      className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
+                    >
+                      Desligar
+                    </button>
+                  )}
+                </>
+              )}
+
+              {activePopover === 'explode' && (
+                <>
+                  <Expand className="h-4 w-4 text-[#0F3D3E]" />
+                  <span className="text-xs font-semibold text-slate-700">Vista Explodida</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={explodeFactor}
+                    onChange={(e) => setExplodeFactor(Number(e.target.value))}
+                    className="w-32 accent-[#0F3D3E]"
+                  />
+                  <span className="w-10 font-mono text-xs font-bold text-[#0F3D3E]">
+                    {Math.round(explodeFactor * 100)}%
+                  </span>
+                  {explodeFactor > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setExplodeFactor(0)}
+                      className="rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200"
+                    >
+                      Zerar
+                    </button>
+                  )}
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setActivePopover(null)}
+                className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Main Floating Glassmorphic Pill */}
+          <div className="flex items-center gap-1 rounded-2xl border border-slate-200/90 bg-white/92 p-1.5 shadow-xl backdrop-blur-md">
+            {/* Camera Views */}
+            <div className="hidden items-center gap-0.5 sm:flex">
+              {(
+                [
+                  { id: 'iso', label: 'Iso' },
+                  { id: 'front', label: 'Frente' },
+                  { id: 'top', label: 'Topo' },
+                  { id: 'right', label: 'Lateral' },
+                ] as { id: CameraPreset; label: string }[]
+              ).map((cam) => (
+                <button
+                  key={cam.id}
+                  type="button"
+                  onClick={() => setCameraPreset(cam.id)}
+                  className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                    cameraPreset === cam.id
+                      ? 'bg-[#0F3D3E] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  {cam.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" />
+
+            {/* Render Modes */}
+            <div className="flex items-center gap-0.5">
               {(
                 [
                   { id: 'pbr', label: 'PBR' },
                   { id: 'clay', label: 'Clay' },
                   { id: 'stress', label: 'Stress' },
                   { id: 'xray', label: 'X-Ray' },
-                  { id: 'wireframe', label: 'WF' },
                 ] as { id: RenderMode; label: string }[]
               ).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => setRenderMode(m.id)}
-                  className={`px-2 py-1 font-mono text-[10px] font-semibold uppercase transition-colors ${
+                  className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
                     renderMode === m.id
-                      ? 'bg-[#0F3D3E] text-white'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
                   {m.label}
@@ -545,105 +749,109 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               ))}
             </div>
 
-            {/* Exploded View Slider (SolidWorks / Fusion 360 style) */}
-            <div className="hidden items-center gap-2 border border-slate-300/90 bg-white/95 px-2.5 py-1 shadow-xs backdrop-blur-sm sm:flex">
-              <span className="font-mono text-[10px] font-bold uppercase text-[#0F3D3E]">
-                Explodir
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={explodeFactor}
-                onChange={(e) => setExplodeFactor(Number(e.target.value))}
-                className="w-20 accent-[#0F3D3E]"
-              />
-              <span className="w-8 text-right font-mono text-[10px] font-semibold text-slate-600">
-                {Math.round(explodeFactor * 100)}%
-              </span>
+            <div className="mx-1 h-5 w-px bg-slate-200" />
+
+            {/* Quick Environment & View Toggles */}
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!sunStudyEnabled) toggleSunStudy();
+                  setActivePopover(activePopover === 'sun' ? null : 'sun');
+                }}
+                title="Estudo Solar (6h–18h)"
+                className={`rounded-xl p-1.5 transition-all ${
+                  sunStudyEnabled || activePopover === 'sun'
+                    ? 'bg-amber-100 text-amber-700'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Sun className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!sectionCutEnabled) toggleSectionCut();
+                  setActivePopover(activePopover === 'cut' ? null : 'cut');
+                }}
+                title="Corte Arquitetônico 3D"
+                className={`rounded-xl p-1.5 transition-all ${
+                  sectionCutEnabled || activePopover === 'cut'
+                    ? 'bg-[#E6F0F0] text-[#0F3D3E]'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Scissors className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePopover(activePopover === 'explode' ? null : 'explode')}
+                title="Vista Explodida (0–100%)"
+                className={`rounded-xl p-1.5 transition-all ${
+                  explodeFactor > 0 || activePopover === 'explode'
+                    ? 'bg-[#E6F0F0] text-[#0F3D3E]'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Expand className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleCinemaMode}
+                title="Modo Cinema 360° (sem UI)"
+                className="rounded-xl p-1.5 text-slate-500 transition-all hover:bg-slate-100 hover:text-slate-900"
+              >
+                <Film className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDimensions}
+                title="Mostrar/ocultar Cotas 3D"
+                className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
+                  showDimensions
+                    ? 'bg-slate-100 text-slate-900'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                }`}
+              >
+                <Ruler className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleGrid}
+                title="Mostrar/ocultar Grid"
+                className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
+                  showGrid
+                    ? 'bg-slate-100 text-slate-900'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                }`}
+              >
+                <Grid3x3 className="h-4 w-4" />
+              </button>
             </div>
 
-            {/* Live Structural Stress FEA HUD */}
-            {structuralReport && (
-              <div className="w-64 border border-slate-300 bg-white/95 p-3 font-mono text-[10px] shadow-md backdrop-blur-sm">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                  <span className="font-bold uppercase text-[#0F3D3E]">
-                    Análise Estrutural (NBR 8800)
-                  </span>
-                  <span
-                    className={`px-1.5 py-0.5 font-bold uppercase text-white ${
-                      structuralReport.overallStatus === 'safe'
-                        ? 'bg-emerald-600'
-                        : structuralReport.overallStatus === 'warning'
-                          ? 'bg-amber-500'
-                          : 'bg-red-600'
-                    }`}
-                  >
-                    {structuralReport.overallStatus === 'safe'
-                      ? 'SEGURO'
-                      : structuralReport.overallStatus === 'warning'
-                        ? 'ATENÇÃO'
-                        : 'CRÍTICO'}
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-1.5 text-slate-700">
-                  <div>
-                    <span className="text-slate-400">Flecha Máx:</span>{' '}
-                    <strong>{structuralReport.maxDeflectionMm} mm</strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400">FS Mín:</span>{' '}
-                    <strong>{structuralReport.minSafetyFactor}×</strong>
-                  </div>
-                </div>
-                <p className="mt-1 truncate text-slate-500">
-                  Ponto crítico: {structuralReport.worstElementName}
-                </p>
-                <p className="mt-1.5 border-t border-slate-100 pt-1 text-[9px] leading-tight text-slate-400">
-                  Pré-dimensionamento Euler-Bernoulli indicativo. Obras reais exigem ART/RRT.
-                </p>
-              </div>
+            {/* Minimal VCB (only visible when drawing or a freeform part is selected) */}
+            {(drawMode || selectedId) && (
+              <>
+                <div className="mx-1 h-5 w-px bg-slate-200" />
+                <form onSubmit={handleVcbSubmit} className="flex items-center px-1.5">
+                  <input
+                    type="text"
+                    value={vcbInput}
+                    onChange={(e) => setVcbInput(e.target.value)}
+                    placeholder={drawMode && drawStartPointMm ? `${drawPreviewLenMm} mm` : 'mm ↵'}
+                    className="w-16 bg-transparent font-mono text-xs font-semibold text-[#0F3D3E] outline-none placeholder:text-slate-400"
+                  />
+                </form>
+              </>
             )}
-          </>
-        )}
-      </div>
-
-      {/* Bottom-left SketchUp Value Control Box (VCB) + Shortcuts */}
-      <div className="absolute bottom-4 left-4 z-10 flex flex-wrap items-center gap-2">
-        <form
-          onSubmit={handleVcbSubmit}
-          className="flex items-center border border-slate-300 bg-white/95 px-2.5 py-1 shadow-xs backdrop-blur-sm focus-within:border-[#0F3D3E]"
-        >
-          <span className="mr-2 font-mono text-[10px] font-bold uppercase tracking-wider text-[#0F3D3E]">
-            VCB
-          </span>
-          <input
-            type="text"
-            value={vcbInput}
-            onChange={(e) => setVcbInput(e.target.value)}
-            placeholder={
-              drawMode && drawStartPointMm
-                ? `${drawPreviewLenMm} mm`
-                : 'Medida exata (mm)...'
-            }
-            className="w-32 bg-transparent font-mono text-[11px] font-semibold text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400"
-          />
-          <span className="font-mono text-[10px] text-slate-400">↵</span>
-        </form>
-
-        <div className="pointer-events-none hidden items-center gap-2.5 border border-slate-300/80 bg-white/90 px-3 py-1.5 font-mono text-[10px] text-slate-600 backdrop-blur-sm xl:flex">
-          <span>L: Desenhar</span>
-          <span className="text-slate-300">|</span>
-          <span>M: Mover</span>
-          <span className="text-slate-300">|</span>
-          <span>P: Push/Pull</span>
-          <span className="text-slate-300">|</span>
-          <span>Q: Girar</span>
-          <span className="text-slate-300">|</span>
-          <span>T: Trena</span>
+          </div>
         </div>
-      </div>
+      )}
 
       <Canvas
         shadows
@@ -655,20 +863,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }}
       >
         {sunStudyEnabled ? (
-          <Sky
-            distance={450000}
-            sunPosition={sunPosition}
-            inclination={0.49}
-            azimuth={0.25}
-          />
+          <Sky distance={450000} sunPosition={sunPosition} inclination={0.49} azimuth={0.25} />
         ) : (
           <>
-            <color attach="background" args={[renderMode === 'clay' ? '#F1F5F9' : '#E8EEF3']} />
-            <fog attach="fog" args={['#E8EEF3', 16, 40]} />
+            <color attach="background" args={[renderMode === 'clay' ? '#F4F7FA' : '#E9EEF4']} />
+            <fog attach="fog" args={['#E9EEF4', 18, 42]} />
           </>
         )}
 
-        {/* Architectural Studio / Real Solar Lighting */}
         <ambientLight intensity={sunStudyEnabled ? 0.55 : 0.78} />
         <directionalLight
           position={sunStudyEnabled ? sunPosition : [6, 10, 6]}
@@ -683,16 +885,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         <directionalLight position={[-5, 4, -4]} intensity={0.45} color="#dbeafe" />
         <hemisphereLight args={['#ffffff', '#cbd5e1', 0.45]} />
 
-        {/* Precision Millimeter Architectural Grid */}
         {showGrid && (
           <Grid
             position={[0, 0.001, 0]}
             args={[20, 20]}
             cellSize={0.25}
-            cellThickness={0.6}
+            cellThickness={0.5}
             cellColor="#CBD5E1"
             sectionSize={1}
-            sectionThickness={1.1}
+            sectionThickness={1}
             sectionColor="#94A3B8"
             fadeDistance={18}
             fadeStrength={1.2}
@@ -700,7 +901,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           />
         )}
 
-        {/* Interactive Ground Plane for Draw Beam (L) and Tape Measure (T) */}
         {(measureMode || drawMode) && (
           <mesh
             rotation={[-Math.PI / 2, 0, 0]}
@@ -729,7 +929,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {/* Draw Beam Ghost Preview */}
         {drawMode && drawStartPointMm && drawHoverPtMm && (
           <group>
             <mesh
@@ -767,7 +966,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 ]}
                 center
               >
-                <div className="whitespace-nowrap border border-[#0F3D3E] bg-[#0F3D3E] px-2 py-0.5 font-mono text-[11px] font-bold text-white shadow-sm">
+                <div className="whitespace-nowrap rounded-full bg-[#0F3D3E] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white shadow-md">
                   {drawPreviewLenMm} mm
                 </div>
               </Html>
@@ -775,29 +974,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </group>
         )}
 
-        {/* Concrete Ground Slab Accent for Grounding */}
         {config.template !== 'blank-canvas' && (
           <mesh position={[0, -0.025, 0]} receiveShadow>
-            <boxGeometry args={[widthM + 0.9, 0.05, 0.65]} />
+            <boxGeometry args={[widthM + 0.9, 0.05, Math.max(0.65, config.depthMm * MM_TO_M + 0.5)]} />
             <meshStandardMaterial color="#CBD5E1" roughness={0.9} metalness={0.05} />
           </mesh>
         )}
 
-        {/* Live 3D Section Cut Plane Indicator */}
         {sectionCutEnabled && (
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, sectionCutHeightMm * MM_TO_M, 0]}>
             <planeGeometry args={[7, 7]} />
-            <meshBasicMaterial
-              color="#0F3D3E"
-              transparent
-              opacity={0.08}
-              side={THREE.DoubleSide}
-            />
+            <meshBasicMaterial color="#0F3D3E" transparent opacity={0.08} side={THREE.DoubleSide} />
             <Edges color="#0F3D3E" />
           </mesh>
         )}
 
-        {/* Render All 3D CAD Elements (ref exposed for native .GLB binary export) */}
         <group ref={sceneGroupRef}>
           {allElements.map((el) => {
             const explodeOffsetMm: [number, number, number] =
@@ -831,7 +1022,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           })}
         </group>
 
-        {/* 3D Tape Measure Visual Pins & Laser Line */}
         {measurePoints.map((pt, idx) => (
           <mesh key={idx} position={[pt[0] * MM_TO_M, pt[1] * MM_TO_M, pt[2] * MM_TO_M]}>
             <sphereGeometry args={[0.045, 16, 16]} />
@@ -858,7 +1048,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               lineWidth={2.5}
             />
             <Html position={measureMidpointM} center>
-              <div className="whitespace-nowrap border border-[#0F3D3E] bg-[#0F3D3E] px-2.5 py-1 font-mono text-[11px] font-bold text-white shadow-md">
+              <div className="whitespace-nowrap rounded-full bg-[#0F3D3E] px-3 py-1 font-mono text-[11px] font-bold text-white shadow-lg">
                 {measureResult.distanceMm} mm
                 <span className="ml-1.5 font-normal opacity-80">
                   (ΔX {measureResult.dxMm} · ΔY {measureResult.dyMm} · ΔZ {measureResult.dzMm})
@@ -868,23 +1058,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </group>
         )}
 
-        {/* Live 3D Engineering Dimension Callouts */}
-        {showDimensions && config.template !== 'blank-canvas' && (
+        {showDimensions && !cinemaMode && config.template !== 'blank-canvas' && (
           <group>
-            <Html position={[0, heightM + 0.28, 0]} center distanceFactor={8}>
-              <div className="whitespace-nowrap border border-[#0F3D3E]/30 bg-white/95 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0F3D3E] shadow-xs">
-                L = {config.widthMm} mm
+            <Html position={[0, heightM + 0.3, 0]} center distanceFactor={8}>
+              <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm">
+                L {config.widthMm} mm
               </div>
             </Html>
-            <Html position={[widthM / 2 + 0.35, heightM / 2 + 0.05, 0]} center distanceFactor={8}>
-              <div className="whitespace-nowrap border border-[#0F3D3E]/30 bg-white/95 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0F3D3E] shadow-xs">
-                H = {config.heightMm} mm
+            <Html position={[widthM / 2 + 0.38, heightM / 2 + 0.05, 0]} center distanceFactor={8}>
+              <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm">
+                H {config.heightMm} mm
               </div>
             </Html>
           </group>
         )}
 
-        <ContactShadows position={[0, 0.002, 0]} opacity={0.35} scale={12} blur={2.2} far={4} />
+        <ContactShadows position={[0, 0.002, 0]} opacity={0.32} scale={14} blur={2.4} far={5} />
 
         <OrbitControls
           ref={controlsRef}
@@ -901,13 +1090,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
         <CameraRig preset={cameraPreset} revision={cameraRevision} controlsRef={controlsRef} />
 
-        {/* CAD Orientation Gizmo */}
-        <GizmoHelper alignment="bottom-right" margin={[72, 72]}>
-          <GizmoViewport
-            axisColors={['#DC2626', '#0F3D3E', '#2563EB']}
-            labelColor="#FFFFFF"
-          />
-        </GizmoHelper>
+        {!cinemaMode && (
+          <GizmoHelper alignment="bottom-right" margin={[72, 76]}>
+            <GizmoViewport axisColors={['#DC2626', '#0F3D3E', '#2563EB']} labelColor="#FFFFFF" />
+          </GizmoHelper>
+        )}
       </Canvas>
     </div>
   );

@@ -2,16 +2,22 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Box,
   Briefcase,
+  Camera,
   Columns3,
   Download,
   Grid3x3,
+  Maximize2,
   MousePointer2,
+  Move,
   Redo2,
   RotateCcw,
+  RotateCw,
   Ruler,
+  ScanLine,
   Undo2,
   Upload,
 } from 'lucide-react';
+import { exportCutListCsv, exportElementsToStl } from '@/engine';
 import { useStudioStore, type CameraPreset } from '@/core/store/useStudioStore';
 import { Viewport3D } from './Viewport3D';
 import { StudioInspector } from './StudioInspector';
@@ -23,11 +29,26 @@ const CAMERA_BUTTONS: { id: CameraPreset; label: string }[] = [
   { id: 'right', label: 'Lateral' },
 ];
 
+function triggerDownload(content: string | Blob, filename: string, mime = 'text/plain') {
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export const CadStudioWorkspace: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   const {
+    config,
+    parametricElements,
+    customElements,
+    hiddenLayers,
     activeTool,
     cameraPreset,
     snapMm,
@@ -43,6 +64,7 @@ export const CadStudioWorkspace: React.FC = () => {
     toggleGrid,
     toggleWireframe,
     addFreeformElement,
+    duplicateSelectedElement,
     deleteSelectedElement,
     resetScene,
     undo,
@@ -57,19 +79,45 @@ export const CadStudioWorkspace: React.FC = () => {
     window.setTimeout(() => setStatusBanner(null), 2600);
   };
 
-  // Global CAD Keyboard Shortcuts (Ctrl+Z, Ctrl+Y, Delete)
+  // Global SketchUp-Style Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      const key = e.key.toLowerCase();
+
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') {
         e.preventDefault();
         redo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'd') {
+        e.preventDefault();
+        duplicateSelectedElement();
+        flashBanner('Peça duplicada como elemento livre');
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      if (key === 'v') setTool('select');
+      else if (key === 'm') setTool('move');
+      else if (key === 'p' || key === 's') setTool('extrude');
+      else if (key === 'q') setTool('rotate');
+      else if (key === 't') setTool('measure');
+      else if (key === 'b') {
+        addFreeformElement('beam');
+        flashBanner('Perfil Metalon adicionado (M para mover)');
+      } else if (key === 'r') {
+        addFreeformElement('box');
+        flashBanner('Bloco 3D adicionado (P para Push/Pull)');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         deleteSelectedElement();
       }
@@ -77,18 +125,51 @@ export const CadStudioWorkspace: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undo, redo, deleteSelectedElement]);
+  }, [undo, redo, duplicateSelectedElement, deleteSelectedElement, setTool, addFreeformElement]);
+
+  const getVisibleElements = () =>
+    [...parametricElements, ...customElements].filter(
+      (el) => el.visible && !hiddenLayers[el.layer],
+    );
 
   const handleExportForge = () => {
-    const json = exportForgeJson();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
+    triggerDownload(
+      exportForgeJson(),
+      `forgeos-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.forge`,
+      'application/json',
+    );
+    flashBanner('Projeto salvo (.forge)');
+  };
+
+  const handleExportStl = () => {
+    const stl = exportElementsToStl(getVisibleElements(), config.modelCode);
+    triggerDownload(
+      stl,
+      `forgeos-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.stl`,
+      'model/stl',
+    );
+    flashBanner('Malha 3D exportada (.stl em mm)');
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportCutListCsv(getVisibleElements());
+    triggerDownload(
+      csv,
+      `forgeos-lista-corte-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.csv`,
+      'text/csv;charset=utf-8',
+    );
+    flashBanner('Lista de Corte exportada (.csv Excel)');
+  };
+
+  const handleSnapshotPng = () => {
+    const canvas = viewportContainerRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    const dataUrl = canvas.toDataURL('image/png');
     const link = document.createElement('a');
-    link.href = url;
-    link.download = `forgeos-project-${Date.now()}.forge`;
+    link.href = dataUrl;
+    link.download = `forgeos-render-${Date.now()}.png`;
     link.click();
-    URL.revokeObjectURL(url);
-    flashBanner('Projeto exportado (.forge)');
+    flashBanner('Render PNG capturado!');
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -107,7 +188,7 @@ export const CadStudioWorkspace: React.FC = () => {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#F8FAFC] text-slate-900">
       {/* Top ForgeFlow Architectural Header */}
       <header className="flex h-13 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4">
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3.5">
           {/* Brand Mark */}
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center bg-[#0F3D3E] font-mono text-xs font-bold text-white">
@@ -180,12 +261,22 @@ export const CadStudioWorkspace: React.FC = () => {
         </div>
 
         {/* Right Utility Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           {statusBanner && (
             <span className="hidden border border-[#0F3D3E]/25 bg-[#E6F0F0] px-2.5 py-1 font-mono text-[11px] font-medium text-[#0F3D3E] sm:inline">
               {statusBanner}
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={handleSnapshotPng}
+            title="Capturar Render PNG da Viewport 3D"
+            className="hidden items-center gap-1.5 border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 md:flex"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            PNG
+          </button>
 
           <input
             ref={fileInputRef}
@@ -220,7 +311,7 @@ export const CadStudioWorkspace: React.FC = () => {
             className="flex items-center gap-1.5 border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
             <Briefcase className="h-3.5 w-3.5" />
-            <span>Modo Oficina (ERP)</span>
+            <span>Modo Oficina</span>
           </button>
         </div>
       </header>
@@ -230,9 +321,10 @@ export const CadStudioWorkspace: React.FC = () => {
         {/* Left SketchUp-Style Tool Dock */}
         <nav
           aria-label="Ferramentas CAD"
-          className="flex shrink-0 items-center justify-between gap-1 border-b border-slate-200 bg-white px-2 py-1.5 lg:w-14 lg:flex-col lg:justify-start lg:border-b-0 lg:border-r lg:py-3"
+          className="flex shrink-0 items-center justify-between gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-1.5 lg:w-14 lg:flex-col lg:justify-start lg:overflow-x-visible lg:border-b-0 lg:border-r lg:py-3"
         >
           <div className="flex items-center gap-1 lg:flex-col">
+            {/* Transform & Selection Tools */}
             <button
               type="button"
               onClick={() => setTool('select')}
@@ -248,11 +340,66 @@ export const CadStudioWorkspace: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setTool('move')}
+              title="Mover no 3D — Gizmo (M)"
+              className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                activeTool === 'move'
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Move className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTool('extrude')}
+              title="Push / Pull — Extrudar 3D (P)"
+              className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                activeTool === 'extrude'
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Maximize2 className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTool('rotate')}
+              title="Rotacionar no 3D (Q)"
+              className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                activeTool === 'rotate'
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <RotateCw className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTool('measure')}
+              title="Trena 3D — Medir Distância (T)"
+              className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                activeTool === 'measure'
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <ScanLine className="h-4 w-4" />
+            </button>
+
+            <div className="mx-1 h-5 w-px bg-slate-200 lg:mx-0 lg:my-1.5 lg:h-px lg:w-6" />
+
+            {/* Creation Primitives */}
+            <button
+              type="button"
               onClick={() => {
                 addFreeformElement('beam');
-                flashBanner('Perfil Metalon adicionado à cena');
+                flashBanner('Perfil Metalon adicionado (arraste no gizmo 3D!)');
               }}
-              title="Adicionar Perfil / Barra Metalon"
+              title="Adicionar Perfil / Barra Metalon (B)"
               className="flex h-9 w-9 items-center justify-center border border-transparent text-slate-600 transition-colors hover:border-slate-200 hover:bg-slate-50 hover:text-[#0F3D3E]"
             >
               <Columns3 className="h-4 w-4" />
@@ -262,9 +409,9 @@ export const CadStudioWorkspace: React.FC = () => {
               type="button"
               onClick={() => {
                 addFreeformElement('box');
-                flashBanner('Bloco estrutural adicionado à cena');
+                flashBanner('Bloco 3D adicionado (use P para Push/Pull!)');
               }}
-              title="Adicionar Bloco 3D (Extrudável)"
+              title="Adicionar Bloco 3D Extrudável (R)"
               className="flex h-9 w-9 items-center justify-center border border-transparent text-slate-600 transition-colors hover:border-slate-200 hover:bg-slate-50 hover:text-[#0F3D3E]"
             >
               <Box className="h-4 w-4" />
@@ -272,6 +419,7 @@ export const CadStudioWorkspace: React.FC = () => {
 
             <div className="mx-1 h-5 w-px bg-slate-200 lg:mx-0 lg:my-1.5 lg:h-px lg:w-6" />
 
+            {/* Viewport Helpers */}
             <button
               type="button"
               onClick={toggleDimensions}
@@ -327,12 +475,13 @@ export const CadStudioWorkspace: React.FC = () => {
 
         {/* Center 3D CAD Viewport */}
         <main className="relative min-h-[380px] flex-1">
-          <Viewport3D />
+          <Viewport3D canvasContainerRef={viewportContainerRef} />
         </main>
 
         {/* Right ForgeFlow Inspector */}
         <StudioInspector
-          onExportForge={handleExportForge}
+          onExportStl={handleExportStl}
+          onExportCsv={handleExportCsv}
           onOpenErpQuote={() => setSurfaceMode('erp')}
         />
       </div>

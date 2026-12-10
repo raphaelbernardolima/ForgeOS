@@ -1,7 +1,7 @@
 /**
  * ForgeOS — CAD Engine Public API
  * All geometry generation, 3D parametric kernels, structural estimation,
- * and material specs live here, strictly decoupled from React and UI state.
+ * material specs, and CAD exporters live here, strictly decoupled from React.
  */
 
 export {
@@ -28,3 +28,9 @@ export {
   type ParametricModelConfig,
   type EngineeringSummary3D,
 } from './cad3d/parametricBuilder';
+
+export {
+  exportElementsToStl,
+  exportCutListCsv,
+  computeMeasure3D,
+} from './cad3d/exporters';

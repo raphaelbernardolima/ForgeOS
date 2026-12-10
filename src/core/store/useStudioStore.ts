@@ -1,7 +1,8 @@
 /**
  * ForgeOS — CAD Studio State Store (Zustand)
- * Manages the 3D scene graph, parametric configuration, SketchUp-style tools,
- * camera presets, millimeter snapping, layer visibility, and full Undo/Redo history.
+ * Manages the 3D scene graph, parametric configuration, SketchUp-style tools
+ * (Select, Move, Push/Pull Scale, Rotate, Tape Measure), camera presets,
+ * millimeter snapping, layer visibility, per-element materials, and Undo/Redo history.
  */
 
 import { create } from 'zustand';
@@ -16,7 +17,7 @@ import {
 import type { BaseMaterial } from '@/core/types';
 import { localStorageRepository } from '@/data/repositories/localStorageRepository';
 
-export type StudioTool = 'select' | 'beam' | 'box' | 'extrude' | 'move' | 'measure';
+export type StudioTool = 'select' | 'move' | 'extrude' | 'rotate' | 'measure';
 export type CameraPreset = 'iso' | 'front' | 'top' | 'right';
 export type AppSurfaceMode = 'studio' | 'erp';
 
@@ -46,11 +47,14 @@ export interface StudioState {
   showGrid: boolean;
   wireframeMode: boolean;
 
+  // 3D Tape Measure points (millimeters)
+  measurePoints: [number, number, number][];
+
   // Undo / Redo history
   past: StudioSnapshot[];
   future: StudioSnapshot[];
 
-  // Actions
+  // Tool & Viewport Actions
   setTool: (tool: StudioTool) => void;
   setCameraPreset: (preset: CameraPreset) => void;
   setSelectedId: (id: string | null) => void;
@@ -59,6 +63,8 @@ export interface StudioState {
   toggleGrid: () => void;
   toggleWireframe: () => void;
   toggleLayerVisibility: (layer: SceneLayerId) => void;
+  addMeasurePoint: (pointMm: [number, number, number]) => void;
+  clearMeasure: () => void;
 
   // Parametric mutations (recorded in history)
   updateConfig: (patch: Partial<ParametricModelConfig>) => void;
@@ -67,6 +73,17 @@ export interface StudioState {
 
   // SketchUp-style freeform modeling actions
   addFreeformElement: (kind: 'beam' | 'box') => void;
+  duplicateSelectedElement: () => void;
+  transformElement: (
+    id: string,
+    patch: {
+      positionMm?: [number, number, number];
+      sizeMm?: [number, number, number];
+      rotationRad?: [number, number, number];
+    },
+  ) => void;
+  setElementMaterial: (id: string, material: BaseMaterial) => void;
+  toggleElementLock: (id: string) => void;
   nudgeSelectedElement: (axis: 0 | 1 | 2, deltaMm: number) => void;
   extrudeSelectedElement: (axis: 0 | 1 | 2, deltaMm: number) => void;
   deleteSelectedElement: () => void;
@@ -80,7 +97,7 @@ export interface StudioState {
   importForgeJson: (raw: string) => boolean;
 }
 
-const MAX_HISTORY = 40;
+const MAX_HISTORY = 50;
 const STORAGE_KEY = 'studio-project';
 
 function snapValue(val: number, step: number): number {
@@ -108,7 +125,18 @@ const initial = loadInitialSnapshot();
 export const useStudioStore = create<StudioState>((set, get) => {
   const pushHistory = (): { past: StudioSnapshot[]; future: StudioSnapshot[] } => {
     const { config, customElements, past } = get();
-    const nextPast = [...past, { config: { ...config }, customElements: customElements.map((e) => ({ ...e })) }];
+    const nextPast = [
+      ...past,
+      {
+        config: { ...config },
+        customElements: customElements.map((e) => ({
+          ...e,
+          positionMm: [...e.positionMm] as [number, number, number],
+          sizeMm: [...e.sizeMm] as [number, number, number],
+          rotationRad: [...e.rotationRad] as [number, number, number],
+        })),
+      },
+    ];
     if (nextPast.length > MAX_HISTORY) nextPast.shift();
     return { past: nextPast, future: [] };
   };
@@ -137,10 +165,16 @@ export const useStudioStore = create<StudioState>((set, get) => {
     showGrid: true,
     wireframeMode: false,
 
+    measurePoints: [],
+
     past: [],
     future: [],
 
-    setTool: (activeTool) => set({ activeTool }),
+    setTool: (activeTool) =>
+      set((s) => ({
+        activeTool,
+        measurePoints: activeTool === 'measure' ? s.measurePoints : [],
+      })),
     setCameraPreset: (cameraPreset) =>
       set((s) => ({ cameraPreset, cameraRevision: s.cameraRevision + 1 })),
     setSelectedId: (selectedId) => set({ selectedId }),
@@ -152,6 +186,21 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set((s) => ({
         hiddenLayers: { ...s.hiddenLayers, [layer]: !s.hiddenLayers[layer] },
       })),
+
+    addMeasurePoint: (pointMm) =>
+      set((s) => {
+        const snapped: [number, number, number] = [
+          snapValue(pointMm[0], Math.min(10, s.snapMm)),
+          Math.max(0, snapValue(pointMm[1], Math.min(10, s.snapMm))),
+          snapValue(pointMm[2], Math.min(10, s.snapMm)),
+        ];
+        if (s.measurePoints.length >= 2) {
+          return { measurePoints: [snapped] };
+        }
+        return { measurePoints: [...s.measurePoints, snapped] };
+      }),
+
+    clearMeasure: () => set({ measurePoints: [] }),
 
     updateConfig: (patch) => {
       const history = pushHistory();
@@ -192,7 +241,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const newEl: CadElement3D =
         kind === 'beam'
           ? {
-              id: `custom-beam-${Date.now()}`,
+              id: `custom-beam-${Date.now()}-${idx}`,
               name: `Perfil Metalon #${idx}`,
               layer: 'custom',
               positionMm: [offsetX, 1000, offsetZ],
@@ -206,7 +255,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
               isParametric: false,
             }
           : {
-              id: `custom-box-${Date.now()}`,
+              id: `custom-box-${Date.now()}-${idx}`,
               name: `Bloco Estrutural #${idx}`,
               layer: 'custom',
               positionMm: [offsetX, 300, offsetZ],
@@ -226,8 +275,106 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...history,
         customElements: nextCustom,
         selectedId: newEl.id,
-        activeTool: 'select',
+        activeTool: 'move',
       });
+    },
+
+    duplicateSelectedElement: () => {
+      const { selectedId, customElements, parametricElements, snapMm, config } = get();
+      if (!selectedId) return;
+      const source =
+        customElements.find((e) => e.id === selectedId) ??
+        parametricElements.find((e) => e.id === selectedId);
+      if (!source) return;
+
+      const history = pushHistory();
+      const step = Math.max(150, snapMm * 3);
+      const clone: CadElement3D = {
+        ...source,
+        id: `custom-copy-${Date.now()}`,
+        name: `${source.name} (Cópia)`,
+        layer: 'custom',
+        isParametric: false,
+        locked: false,
+        positionMm: [
+          source.positionMm[0] + step,
+          source.positionMm[1],
+          source.positionMm[2] + step,
+        ],
+        sizeMm: [...source.sizeMm],
+        rotationRad: [...source.rotationRad],
+      };
+
+      const nextCustom = [...customElements, clone];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: clone.id,
+        activeTool: 'move',
+      });
+    },
+
+    transformElement: (id, patch) => {
+      const { customElements, snapMm, config } = get();
+      const idx = customElements.findIndex((e) => e.id === id);
+      if (idx === -1 || customElements[idx].locked) return;
+
+      const history = pushHistory();
+      const nextCustom = customElements.map((el, i) => {
+        if (i !== idx) return el;
+        const nextSize: [number, number, number] = patch.sizeMm
+          ? [
+              Math.max(20, snapValue(patch.sizeMm[0], snapMm)),
+              Math.max(20, snapValue(patch.sizeMm[1], snapMm)),
+              Math.max(20, snapValue(patch.sizeMm[2], snapMm)),
+            ]
+          : el.sizeMm;
+
+        const nextPos: [number, number, number] = patch.positionMm
+          ? [
+              snapValue(patch.positionMm[0], snapMm),
+              Math.max(nextSize[1] / 2, snapValue(patch.positionMm[1], snapMm)),
+              snapValue(patch.positionMm[2], snapMm),
+            ]
+          : el.positionMm;
+
+        const nextRot: [number, number, number] = patch.rotationRad
+          ? [...patch.rotationRad]
+          : el.rotationRad;
+
+        return {
+          ...el,
+          positionMm: nextPos,
+          sizeMm: nextSize,
+          rotationRad: nextRot,
+        };
+      });
+
+      persistSnapshot({ config, customElements: nextCustom });
+      set({ ...history, customElements: nextCustom });
+    },
+
+    setElementMaterial: (id, material) => {
+      const { customElements, config } = get();
+      const idx = customElements.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+
+      const history = pushHistory();
+      const nextCustom = customElements.map((el, i) =>
+        i === idx ? { ...el, material } : el,
+      );
+      persistSnapshot({ config, customElements: nextCustom });
+      set({ ...history, customElements: nextCustom });
+    },
+
+    toggleElementLock: (id) => {
+      const { customElements, config } = get();
+      const nextCustom = customElements.map((el) =>
+        el.id === id ? { ...el, locked: !el.locked } : el,
+      );
+      persistSnapshot({ config, customElements: nextCustom });
+      set({ customElements: nextCustom });
     },
 
     nudgeSelectedElement: (axis, deltaMm) => {
@@ -242,7 +389,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
         const nextPos: [number, number, number] = [...el.positionMm];
         nextPos[axis] = snapValue(nextPos[axis] + deltaMm, snapMm);
         if (axis === 1) {
-          // Keep element above ground plane y >= sizeY / 2
           nextPos[1] = Math.max(el.sizeMm[1] / 2, nextPos[1]);
         }
         return { ...el, positionMm: nextPos };
@@ -266,7 +412,6 @@ export const useStudioStore = create<StudioState>((set, get) => {
         const updatedVal = Math.max(20, snapValue(prevVal + deltaMm, snapMm));
         nextSize[axis] = updatedVal;
         if (axis === 1) {
-          // Keep bottom anchored when extruding vertically
           nextPos[1] = Math.max(updatedVal / 2, nextPos[1] + (updatedVal - prevVal) / 2);
         }
         return { ...el, sizeMm: nextSize, positionMm: nextPos };
@@ -308,6 +453,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         parametricElements: buildParametricScene(nextConfig),
         customElements: [],
         selectedId: null,
+        measurePoints: [],
         hiddenLayers: {
           frame: false,
           slats: false,

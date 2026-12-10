@@ -60,4 +60,25 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().config.material).toBe('corten-steel');
     expect(useStudioStore.getState().customElements.length).toBe(1);
   });
+
+  it('duplicates elements, overrides per-part material, and commits 3D gizmo transforms', () => {
+    useStudioStore.getState().setSnapMm(50);
+    useStudioStore.getState().addFreeformElement('box');
+    const firstId = useStudioStore.getState().customElements[0].id;
+
+    useStudioStore.getState().setElementMaterial(firstId, 'corten-steel');
+    expect(useStudioStore.getState().customElements[0].material).toBe('corten-steel');
+
+    useStudioStore.getState().transformElement(firstId, {
+      positionMm: [248, 302, 510],
+      sizeMm: [790, 610, 405],
+    });
+    const transformed = useStudioStore.getState().customElements[0];
+    expect(transformed.positionMm).toEqual([250, 300, 500]);
+    expect(transformed.sizeMm).toEqual([800, 600, 400]);
+
+    useStudioStore.getState().duplicateSelectedElement();
+    expect(useStudioStore.getState().customElements.length).toBe(2);
+    expect(useStudioStore.getState().customElements[1].name).toContain('(Cópia)');
+  });
 });

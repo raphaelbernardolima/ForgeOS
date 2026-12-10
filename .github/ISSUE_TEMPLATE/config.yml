@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentação de Arquitetura
+    url: https://github.com/raphaelbernardolima/ForgeOS/blob/main/docs/ARCHITECTURE.md
+    about: Entenda a separação entre a Engine CAD, Core Layer e módulos opcionais antes de abrir uma issue.
+  - name: Roadmap Oficial
+    url: https://github.com/raphaelbernardolima/ForgeOS/blob/main/docs/ROADMAP.md
+    about: Veja as fases planejadas (Figma ForgeFlow UI, Engine 3D estilo SketchUp e módulos).

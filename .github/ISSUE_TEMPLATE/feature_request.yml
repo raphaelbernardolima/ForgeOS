@@ -1,0 +1,44 @@
+name: Nova Funcionalidade ou Ferramenta CAD
+description: Propor uma ferramenta de modelagem, melhoria de engine, tela do Figma ou recurso operacional.
+title: "[Feat]: "
+labels: ["type:feat", "status:triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área / Módulo
+      options:
+        - CAD Studio & Viewport (Estilo SketchUp)
+        - Engine Paramétrica & Cálculos de Engenharia
+        - Exportação (SVG, DXF, STL, GLTF, PDF Técnico)
+        - Design System & Telas Figma (ForgeFlow)
+        - Persistência / Cloud Sync
+        - Módulo ERP (Opcional)
+        - Governança / Performance / DX
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qual problema isso resolve?
+      placeholder: Ex: Preciso extrudar perfis metálicos e aplicar snapping de precisão em milímetros direto na viewport...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta de solução
+      placeholder: Descreva o fluxo, parâmetros envolvidos e se há referência no Figma.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critérios de pronto (Definition of Done)
+      placeholder: |
+        - [ ] Lógica isolada em `src/engine/` ou `src/core/` com testes unitários (Vitest)
+        - [ ] Alinhado aos tokens visuais do Figma ForgeFlow
+        - [ ] `npm run typecheck`, `npm test` e `npm run build` verdes

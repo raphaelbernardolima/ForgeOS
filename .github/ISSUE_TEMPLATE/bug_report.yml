@@ -1,0 +1,57 @@
+name: Reportar Bug
+description: Algo quebrou, travou ou calculou dimensões/peso de forma incorreta no ForgeOS.
+title: "[Bug]: "
+labels: ["type:bug", "status:triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Módulo afetado
+      options:
+        - CAD Studio / Viewport 2D-3D
+        - Engine Paramétrica (Geometria, Massa, Custos, SVG)
+        - Showroom & Presets
+        - Módulo ERP — Orçamentos & Propostas
+        - Módulo ERP — Produção / Estoque / Financeiro
+        - Persistência / Exportação de Projetos
+        - Design System / UI (Figma ForgeFlow)
+        - Infraestrutura / Build / CI
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Severidade
+      options:
+        - P0 — Quebra renderização CAD ou impede salvar/exportar projeto
+        - P1 — Cálculo estrutural/orçamento incorreto ou fluxo principal degradado
+        - P2 — Comportamento inesperado com contorno
+        - P3 — Ajuste visual ou detalhe cosmético
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: O que aconteceu?
+      placeholder: Descreva o comportamento observado e o resultado esperado.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir
+      placeholder: |
+        1. Abra o Studio...
+        2. Defina largura = 3500 mm, altura = 2100 mm...
+        3. Observe o erro...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Dispositivo / Navegador / GPU
+      placeholder: Ex: Windows 11, Chrome 134, RTX 3060 / iPhone Safari

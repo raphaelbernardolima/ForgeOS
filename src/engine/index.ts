@@ -113,3 +113,8 @@ export {
   getProceduralPbrTextures,
   type ProceduralPbrSet,
 } from './cad3d/proceduralTextures';
+
+export {
+  elementsIntersect3D,
+  cutOpeningInWall,
+} from './cad3d/csgCutout';

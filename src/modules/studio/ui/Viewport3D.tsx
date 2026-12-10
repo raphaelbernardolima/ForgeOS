@@ -157,7 +157,7 @@ interface CadMeshProps {
   ) => void;
 }
 
-const CadMesh: React.FC<CadMeshProps> = ({
+const CadMesh: React.FC<CadMeshProps> = React.memo(({
   element,
   isSelected,
   isPrimarySelected,
@@ -391,19 +391,39 @@ const CadMesh: React.FC<CadMeshProps> = ({
         <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
       )}
       {element.isLightSource && (
-        <pointLight
-          position={[0, -0.12, 0]}
-          color={element.lightColorHex ?? '#FDE68A'}
-          intensity={
-            lightingMood === 'night'
-              ? (element.lightIntensity ?? 22)
-              : lightingMood === 'sunset'
-                ? (element.lightIntensity ?? 22) * 0.5
-                : 1.5
-          }
-          distance={14}
-          decay={2}
-        />
+        <group>
+          <pointLight
+            position={[0, -0.12, 0]}
+            color={element.lightColorHex ?? '#FDE68A'}
+            intensity={
+              lightingMood === 'night'
+                ? (element.lightIntensity ?? 22)
+                : lightingMood === 'sunset'
+                  ? (element.lightIntensity ?? 22) * 0.5
+                  : 1.5
+            }
+            distance={14}
+            decay={2}
+          />
+          {/* Glowing Emissive Bulb & Soft Volumetric Halo in Sunset / Night */}
+          {lightingMood !== 'day' && (
+            <>
+              <mesh position={[0, -0.04, 0]}>
+                <sphereGeometry args={[0.065, 16, 16]} />
+                <meshBasicMaterial color={element.lightColorHex ?? '#FEF08A'} />
+              </mesh>
+              <mesh position={[0, -0.12, 0]}>
+                <sphereGeometry args={[0.24, 16, 16]} />
+                <meshBasicMaterial
+                  color={element.lightColorHex ?? '#FDE68A'}
+                  transparent
+                  opacity={lightingMood === 'night' ? 0.22 : 0.12}
+                  depthWrite={false}
+                />
+              </mesh>
+            </>
+          )}
+        </group>
       )}
     </mesh>
   );
@@ -424,7 +444,7 @@ const CadMesh: React.FC<CadMeshProps> = ({
   }
 
   return meshNode;
-};
+});
 
 interface Viewport3DProps {
   canvasContainerRef?: React.RefObject<HTMLDivElement | null>;

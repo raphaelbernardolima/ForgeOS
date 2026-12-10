@@ -12,6 +12,7 @@ import {
   SHOWROOM_TEMPLATES,
   buildParametricScene,
   createCatalogElement,
+  cutOpeningInWall,
   parseCopilotPrompt,
   type CadElement3D,
   type CadShapeType,
@@ -170,6 +171,7 @@ export interface StudioState {
   paintElement: (id: string, hex?: string, finish?: SurfaceFinish) => void;
   clearElementCustomColor: (id: string) => void;
   alignSelectedToFloor: () => void;
+  cutOpeningWithSelected: () => boolean;
   unlockAllParametricElements: () => void;
   duplicateSelectedElement: () => void;
   arraySelectedElement: (count: number, axis: 0 | 1 | 2, spacingMm: number) => void;
@@ -811,6 +813,42 @@ export const useStudioStore = create<StudioState>((set, get) => {
         parametricElements: pool.parametricElements,
         customElements: nextCustom,
       });
+    },
+
+    cutOpeningWithSelected: () => {
+      const { selectedId } = get();
+      if (!selectedId) return false;
+      const pool = resolveEditablePool(selectedId);
+      const cutter = pool.customElements.find((e) => e.id === selectedId);
+      if (!cutter) return false;
+
+      // Find the first intersecting wall-like element (excluding the cutter itself)
+      const targetWall = pool.customElements.find(
+        (el) =>
+          el.id !== cutter.id &&
+          el.visible &&
+          !el.isLightSource &&
+          el.sizeMm[1] >= 1200 &&
+          cutOpeningInWall(el, cutter) !== null,
+      );
+      if (!targetWall) return false;
+
+      const splitPieces = cutOpeningInWall(targetWall, cutter);
+      if (!splitPieces) return false;
+
+      const history = pushHistory();
+      const nextCustom = [
+        ...pool.customElements.filter((e) => e.id !== targetWall.id),
+        ...splitPieces,
+      ];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+      return true;
     },
 
     unlockAllParametricElements: () => {

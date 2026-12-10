@@ -96,6 +96,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     paintElement,
     clearElementCustomColor,
     alignSelectedToFloor,
+    cutOpeningWithSelected,
     transformElement,
     duplicateSelectedElement,
     arraySelectedElement,
@@ -217,6 +218,14 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 />
               </div>
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => cutOpeningWithSelected()}
+                  title="Recortar vão (porta/janela) na parede que encosta nesta peça (CSG)"
+                  className="rounded-lg border border-[#0F3D3E]/30 bg-[#E6F0F0] p-1.5 text-[#0F3D3E] shadow-2xs transition-colors hover:bg-[#0F3D3E] hover:text-white"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={duplicateSelectedElement}

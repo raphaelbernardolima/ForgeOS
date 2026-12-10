@@ -37,12 +37,15 @@ export {
 
 export {
   DEFAULT_MODEL_CONFIG,
+  IFC_CLASS_LIST,
   buildParametricScene,
   computeElementMassKg,
   computeEngineeringSummary3D,
+  inferIfcClass,
   type CadElement3D,
   type CadShapeType,
   type CadTemplateId,
+  type IfcClassType,
   type SceneLayerId,
   type ParametricModelConfig,
   type EngineeringSummary3D,
@@ -135,3 +138,12 @@ export {
   parseMeasurementInput,
   type DisplayUnit,
 } from './cad3d/units';
+
+export {
+  computeBimSummary,
+  exportBimReportCsv,
+  type BimRow,
+  type BimSummary,
+} from './engineering/bimReport';
+
+export { exportElementsToObj } from './cad3d/objExporter';

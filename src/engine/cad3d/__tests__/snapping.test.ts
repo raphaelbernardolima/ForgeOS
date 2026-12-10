@@ -45,4 +45,11 @@ describe('snapPoint3D (Magnetic Vertex Snap & Axis Lock)', () => {
     expect(res.snapKind).toBe('axis');
     expect(res.pointMm).toEqual([200, 0, 1300]);
   });
+
+  it('snaps magnetically to edge midpoints with snapKind "midpoint"', () => {
+    // Midpoint of front edge is [1000, y, 600]
+    const res = snapPoint3D([1020, 0, 620], [SAMPLE_WALL], 50);
+    expect(res.snapKind).toBe('midpoint');
+    expect(res.pointMm).toEqual([1000, 0, 600]);
+  });
 });

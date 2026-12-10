@@ -7,7 +7,7 @@
 import type { CadElement3D } from './parametricBuilder';
 
 export type AxisLock = 'none' | 'x' | 'z';
-export type SnapKind = 'vertex' | 'axis' | 'grid';
+export type SnapKind = 'vertex' | 'midpoint' | 'axis' | 'grid';
 
 export interface SnapResult3D {
   pointMm: [number, number, number];
@@ -16,18 +16,26 @@ export interface SnapResult3D {
 }
 
 /**
- * Extracts the 4 base corners (XZ plane at ground/bottom) and center of an element for magnetic snapping.
+ * Extracts corners (vertex) and edge midpoints (midpoint) on the XZ plane for magnetic snapping.
  */
-function getElementSnapTargetsXZ(el: CadElement3D): [number, number][] {
+function getElementSnapTargetsXZ(
+  el: CadElement3D,
+): { pt: [number, number]; kind: 'vertex' | 'midpoint' }[] {
   const [cx, , cz] = el.positionMm;
   const hw = el.sizeMm[0] / 2;
   const hd = el.sizeMm[2] / 2;
   return [
-    [cx - hw, cz - hd],
-    [cx + hw, cz - hd],
-    [cx + hw, cz + hd],
-    [cx - hw, cz + hd],
-    [cx, cz],
+    // 4 Corners (Vertices)
+    { pt: [cx - hw, cz - hd], kind: 'vertex' },
+    { pt: [cx + hw, cz - hd], kind: 'vertex' },
+    { pt: [cx + hw, cz + hd], kind: 'vertex' },
+    { pt: [cx - hw, cz + hd], kind: 'vertex' },
+    // 4 Edge Midpoints + Center (Midpoints)
+    { pt: [cx, cz - hd], kind: 'midpoint' },
+    { pt: [cx, cz + hd], kind: 'midpoint' },
+    { pt: [cx - hw, cz], kind: 'midpoint' },
+    { pt: [cx + hw, cz], kind: 'midpoint' },
+    { pt: [cx, cz], kind: 'midpoint' },
   ];
 }
 
@@ -63,18 +71,20 @@ export function snapPoint3D(
     };
   }
 
-  // 2. Magnetic vertex/corner snap to visible scene elements
+  // 2. Magnetic vertex & edge-midpoint snap to visible scene elements
   let bestDist = magneticRadiusMm;
   let bestTarget: [number, number] | null = null;
+  let bestKind: 'vertex' | 'midpoint' = 'vertex';
   let bestElId: string | undefined;
 
   for (const el of elements) {
     if (!el.visible) continue;
-    for (const [tx, tz] of getElementSnapTargetsXZ(el)) {
+    for (const { pt: [tx, tz], kind } of getElementSnapTargetsXZ(el)) {
       const dist = Math.hypot(x - tx, z - tz);
       if (dist < bestDist) {
         bestDist = dist;
         bestTarget = [tx, tz];
+        bestKind = kind;
         bestElId = el.id;
       }
     }
@@ -83,7 +93,7 @@ export function snapPoint3D(
   if (bestTarget) {
     return {
       pointMm: [Math.round(bestTarget[0]), y, Math.round(bestTarget[1])],
-      snapKind: 'vertex',
+      snapKind: bestKind,
       snappedElementId: bestElId,
     };
   }

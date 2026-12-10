@@ -11,6 +11,8 @@ import {
   Lightformer,
   Line,
   OrbitControls,
+  OrthographicCamera,
+  PerspectiveCamera,
   Sky,
   TransformControls,
 } from '@react-three/drei';
@@ -32,6 +34,7 @@ import {
   Sun,
   Sunset,
   User,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -159,6 +162,21 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
       return geom;
     }
 
+    if (element.shapeType === 'terrain') {
+      const [wMm, , dMm] = element.sizeMm;
+      const geom = new THREE.PlaneGeometry(wMm * MM_TO_M, dMm * MM_TO_M, 8, 8);
+      geom.rotateX(-Math.PI / 2);
+      const posAttr = geom.attributes.position;
+      const heights = element.terrainHeightsMm ?? [];
+      for (let i = 0; i < posAttr.count; i++) {
+        const hMm = heights[i] ?? 0;
+        posAttr.setY(i, hMm * MM_TO_M);
+      }
+      posAttr.needsUpdate = true;
+      geom.computeVertexNormals();
+      return geom;
+    }
+
     const p = element.profileType;
     if (p !== 'angle-l' && p !== 'channel-u' && p !== 'i-beam') return null;
 
@@ -282,6 +300,40 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       loadedTex?.dispose();
     };
   }, [element.customTextureUrl, element.textureRepeat]);
+
+  const text3dTexture = useMemo(() => {
+    if (element.shapeType !== 'text3d') return null;
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = element.customColorHex ?? '#0F3D3E';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(14, 14, canvas.width - 28, canvas.height - 28);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 116px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(
+      (element.textContent || element.name).slice(0, 22),
+      canvas.width / 2,
+      canvas.height / 2,
+    );
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }, [element.shapeType, element.textContent, element.name, element.customColorHex]);
+
+  useEffect(() => {
+    return () => {
+      text3dTexture?.dispose();
+    };
+  }, [text3dTexture]);
 
   useEffect(() => {
     return () => {
@@ -487,16 +539,16 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       ) : (
         <meshStandardMaterial
           color={
-            (userTexture || (pbrTextures && !hasCustomColor)) && renderMode === 'pbr'
+            (text3dTexture || userTexture || (pbrTextures && !hasCustomColor)) && renderMode === 'pbr'
               ? '#FFFFFF'
               : baseColor
           }
           map={
             renderMode === 'pbr'
-              ? (userTexture ?? (!hasCustomColor ? (pbrTextures?.map ?? null) : null))
+              ? (text3dTexture ?? userTexture ?? (!hasCustomColor ? (pbrTextures?.map ?? null) : null))
               : null
           }
-          bumpMap={!userTexture && !hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
+          bumpMap={!text3dTexture && !userTexture && !hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
           bumpScale={
             element.material === 'terracotta-brick'
               ? 0.025
@@ -517,6 +569,16 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       )}
       {showCrispEdges && (
         <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
+      )}
+      {element.calloutNote && (
+        <Html position={[0, size[1] / 2 + 0.35, 0]} center distanceFactor={8}>
+          <div className="pointer-events-none flex flex-col items-center">
+            <span className="whitespace-nowrap rounded-lg border border-[#0F3D3E]/30 bg-white/95 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E] shadow-md">
+              {element.calloutNote}
+            </span>
+            <span className="h-3 w-0.5 bg-[#0F3D3E]" />
+          </div>
+        </Html>
       )}
       {element.isLightSource && (
         <group>
@@ -626,6 +688,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [isAutoTouring, setIsAutoTouring] = useState(false);
+  const [isRecordingVideo, setIsRecordingVideo] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
   const [hoverSnapKind, setHoverSnapKind] = useState<SnapKind>('grid');
   const [axisLock, setAxisLock] = useState<AxisLock>('none');
@@ -665,7 +730,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     cutOpeningWithSelected,
     deleteSelectedElement,
     cameraPreset,
+    cameraProjection,
+    cameraFov,
     setCameraPreset,
+    toggleCameraProjection,
+    setCameraFov,
+    arraySelectedElement,
     showDimensions,
     showGrid,
     showScaleFigure,
@@ -828,7 +898,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const handleVcbSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const mm = parseMeasurementInput(vcbInput, displayUnit);
+    const raw = vcbInput.trim();
+
+    // SketchUp-style Array VCB syntax: "*5", "5x" (multiply copies) or "/5" (divide evenly)
+    const mulMatch = raw.match(/^(?:\*(\d+)|(\d+)x)$/i);
+    const divMatch = raw.match(/^\/(\d+)$/);
+    if ((mulMatch || divMatch) && selectedId) {
+      const count = Number(mulMatch ? (mulMatch[1] ?? mulMatch[2]) : divMatch![1]);
+      if (count >= 2 && count <= 24) {
+        const target = [...parametricElements, ...customElements].find((el) => el.id === selectedId);
+        const baseSpan = target ? Math.max(200, target.sizeMm[0] + 150) : 600;
+        const spacing = divMatch ? Math.max(80, Math.round((baseSpan * 3) / count)) : baseSpan;
+        arraySelectedElement(count - 1, 0, spacing);
+        setVcbInput('');
+        return;
+      }
+    }
+
+    const mm = parseMeasurementInput(raw, displayUnit);
     if (mm === null || mm < 40) {
       setVcbInput('');
       return;
@@ -898,6 +985,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     }
   };
 
+  const toggleVideoRecording = () => {
+    if (isRecordingVideo && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setIsRecordingVideo(false);
+      return;
+    }
+    const canvas = canvasContainerRef?.current?.querySelector('canvas');
+    if (!canvas || typeof MediaRecorder === 'undefined' || !canvas.captureStream) return;
+
+    const stream = canvas.captureStream(30);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    recordedChunksRef.current = [];
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `forgeos-tour-${Date.now()}.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+    mediaRecorderRef.current = recorder;
+    recorder.start();
+    setIsRecordingVideo(true);
+  };
+
   return (
     <div
       ref={canvasContainerRef}
@@ -946,6 +1062,22 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <span>{isAutoTouring ? 'Parar' : 'Tour'}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={toggleVideoRecording}
+            title={
+              isRecordingVideo ? 'Parar e baixar vídeo .webm' : 'Gravar vídeo da câmera 3D (.webm)'
+            }
+            className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold shadow-sm transition-all ${
+              isRecordingVideo
+                ? 'animate-pulse bg-red-600 text-white'
+                : 'border border-slate-200/90 bg-white/90 text-slate-700 backdrop-blur-md hover:border-red-400 hover:text-red-600'
+            }`}
+          >
+            <Video className="h-3.5 w-3.5" />
+            <span>{isRecordingVideo ? 'Gravando...' : 'Gravar Vídeo'}</span>
+          </button>
 
           {hiddenElementIds.length > 0 && (
             <button
@@ -1303,6 +1435,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   {cam.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={toggleCameraProjection}
+                title="Alternar Projeção Perspectiva ↔ Paralela (Ortogonal)"
+                className={`ml-0.5 rounded-xl px-2 py-1.5 font-mono text-[10px] font-bold transition-all ${
+                  cameraProjection === 'orthographic'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {cameraProjection === 'orthographic' ? 'Orto' : 'Persp'}
+              </button>
+              {cameraProjection === 'perspective' && (
+                <input
+                  type="range"
+                  min={22}
+                  max={80}
+                  step={2}
+                  value={cameraFov}
+                  onChange={(e) => setCameraFov(Number(e.target.value))}
+                  title={`Campo de Visão (FOV): ${cameraFov}°`}
+                  className="ml-1 hidden w-12 accent-[#0F3D3E] xl:block"
+                />
+              )}
             </div>
 
             <div className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" />
@@ -1511,6 +1667,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           if (!measureMode && !drawMode) setSelectedId(null);
         }}
       >
+        {/* Dynamic Camera: Perspective (with live FOV) or True Parallel Orthographic */}
+        {cameraProjection === 'orthographic' ? (
+          <OrthographicCamera
+            makeDefault
+            position={[5.5, 3.6, 6.8]}
+            zoom={85}
+            near={-50}
+            far={160}
+          />
+        ) : (
+          <PerspectiveCamera
+            makeDefault
+            position={[5.5, 3.6, 6.8]}
+            fov={cameraFov}
+            near={0.05}
+            far={160}
+          />
+        )}
+
         {/* Procedural Photorealistic ArchViz Environment (Zero external CDN dependency!) */}
         <Environment resolution={256} frames={1}>
           <Lightformer
@@ -1662,19 +1837,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {/* Magnetic Vertex Snap Indicator Dot (SketchUp Inference!) */}
-        {drawMode && drawHoverPtMm && hoverSnapKind === 'vertex' && (
-          <mesh
-            position={[
-              drawHoverPtMm[0] * MM_TO_M,
-              0.08,
-              drawHoverPtMm[2] * MM_TO_M,
-            ]}
-          >
-            <sphereGeometry args={[0.075, 16, 16]} />
-            <meshBasicMaterial color="#10B981" />
-          </mesh>
-        )}
+        {/* Magnetic Vertex (Green) & Midpoint (Cyan) Snap Indicator Dot (SketchUp Inference!) */}
+        {drawMode &&
+          drawHoverPtMm &&
+          (hoverSnapKind === 'vertex' || hoverSnapKind === 'midpoint') && (
+            <mesh
+              position={[
+                drawHoverPtMm[0] * MM_TO_M,
+                0.08,
+                drawHoverPtMm[2] * MM_TO_M,
+              ]}
+            >
+              <sphereGeometry args={[0.075, 16, 16]} />
+              <meshBasicMaterial color={hoverSnapKind === 'midpoint' ? '#06B6D4' : '#10B981'} />
+            </mesh>
+          )}
 
         {/* Axis Lock Inference Guide Line (Red = X, Blue = Z) */}
         {drawMode && drawStartPointMm && axisLock !== 'none' && (

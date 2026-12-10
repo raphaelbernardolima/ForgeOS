@@ -34,6 +34,7 @@ import {
   ARCHITECTURAL_CATALOG,
   CAD_MATERIALS,
   CAD_MATERIAL_LIST,
+  IFC_CLASS_LIST,
   MATERIAL_CATEGORIES,
   METAL_PROFILE_LIST,
   analyzeStructure,
@@ -41,10 +42,12 @@ import {
   computeEngineeringSummary3D,
   displayToMm,
   getUnitStep,
+  inferIfcClass,
   mmToDisplay,
   optimizeCutPlan,
   optimizeSheetNesting2D,
   type CatalogItemCategory,
+  type IfcClassType,
   type MaterialCategory,
   type MetalProfileType,
   type SceneLayerId,
@@ -113,9 +116,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     transformElement,
     duplicateSelectedElement,
     arraySelectedElement,
+    radialArraySelectedElement,
     mirrorSelectedElement,
     setElementMaterial,
     setElementProfile,
+    setElementIfcClass,
+    setElementCallout,
+    addText3DElement,
+    addTerrainSandbox,
+    sculptTerrain,
     toggleElementLock,
     renameElement,
     deleteSelectedElement,
@@ -589,53 +598,127 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               )}
             </div>
 
-            {/* Array Linear & Mirror X / Z */}
-            <div className="flex items-center gap-1.5 border-t border-[#0F3D3E]/10 pt-2.5">
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={arrayCount}
-                onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
-                className="w-11 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
-              />
-              <span className="text-xs text-slate-400">×</span>
-              <input
-                type="number"
-                min={mmToDisplay(20, displayUnit)}
-                step={getUnitStep(displayUnit)}
-                value={mmToDisplay(arraySpacingMm, displayUnit)}
-                onChange={(e) =>
-                  setArraySpacingMm(
-                    Math.max(20, displayToMm(Number(e.target.value) || 0, displayUnit)),
-                  )
-                }
-                title={`Espaçamento do Array em ${displayUnit}`}
-                className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-mono text-xs font-semibold"
-              />
-              <button
-                type="button"
-                onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
-                className="flex-1 rounded-lg bg-[#0F3D3E] py-1.5 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
-              >
-                Array
-              </button>
-              <button
-                type="button"
-                onClick={() => mirrorSelectedElement('x')}
-                title="Espelhar no eixo X"
-                className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
-              >
-                Esp.X
-              </button>
-              <button
-                type="button"
-                onClick={() => mirrorSelectedElement('z')}
-                title="Espelhar no eixo Z"
-                className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
-              >
-                Esp.Z
-              </button>
+            {/* Array Linear, Radial Circular & Mirror X / Z */}
+            <div className="space-y-1.5 border-t border-[#0F3D3E]/10 pt-2.5">
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={arrayCount}
+                  onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-11 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
+                />
+                <span className="text-xs text-slate-400">×</span>
+                <input
+                  type="number"
+                  min={mmToDisplay(20, displayUnit)}
+                  step={getUnitStep(displayUnit)}
+                  value={mmToDisplay(arraySpacingMm, displayUnit)}
+                  onChange={(e) =>
+                    setArraySpacingMm(
+                      Math.max(20, displayToMm(Number(e.target.value) || 0, displayUnit)),
+                    )
+                  }
+                  title={`Espaçamento do Array em ${displayUnit}`}
+                  className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-mono text-xs font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
+                  className="flex-1 rounded-lg bg-[#0F3D3E] py-1.5 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+                >
+                  Array
+                </button>
+                <button
+                  type="button"
+                  onClick={() => radialArraySelectedElement(Math.max(3, arrayCount), 1400, 360)}
+                  title="Criar Array Radial Circular 360°"
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1.5 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100"
+                >
+                  Radial
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mirrorSelectedElement('x')}
+                  title="Espelhar no eixo X"
+                  className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+                >
+                  X
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mirrorSelectedElement('z')}
+                  title="Espelhar no eixo Z"
+                  className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+                >
+                  Z
+                </button>
+              </div>
+
+              {/* Sandbox Smoove Terrain Sculpting Controls */}
+              {selectedElement.shapeType === 'terrain' && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-2">
+                  <p className="mb-1.5 font-mono text-[10px] font-bold uppercase text-emerald-800">
+                    Esculpir Terreno (Sandbox Smoove)
+                  </p>
+                  <div className="grid grid-cols-4 gap-1 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => sculptTerrain(selectedElement.id, 'hill', 280)}
+                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
+                    >
+                      + Colina
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sculptTerrain(selectedElement.id, 'valley', 280)}
+                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
+                    >
+                      - Vale
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sculptTerrain(selectedElement.id, 'flatten')}
+                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
+                    >
+                      Aplanar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => sculptTerrain(selectedElement.id, 'random', 360)}
+                      className="rounded bg-white py-1 text-emerald-800 shadow-2xs hover:bg-emerald-100"
+                    >
+                      Orgânico
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* BIM IFC 4 Classifier & 3D Callout Annotation */}
+              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                <select
+                  value={inferIfcClass(selectedElement)}
+                  onChange={(e) =>
+                    setElementIfcClass(selectedElement.id, e.target.value as IfcClassType)
+                  }
+                  title="Classificação BIM (IFC 4)"
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-[10px] font-semibold text-slate-700 outline-none focus:border-[#0F3D3E]"
+                >
+                  {IFC_CLASS_LIST.map((ifc) => (
+                    <option key={ifc.id} value={ifc.id}>
+                      {ifc.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={selectedElement.calloutNote ?? ''}
+                  onChange={(e) => setElementCallout(selectedElement.id, e.target.value)}
+                  placeholder="Anotação 3D (Callout)..."
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-800 outline-none focus:border-[#0F3D3E]"
+                />
+              </div>
             </div>
           </section>
         )}
@@ -789,20 +872,41 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         {/* TAB 2: CONSTRUIR DO ZERO (TERRENO LIVRE + 10 FORMAS 3D + CATÁLOGO UNIVERSAL) */}
         {tab === 'build' && (
           <div className="space-y-3.5">
-            {/* 1-Click Blank Canvas Sandbox */}
-            {config.template !== 'blank-canvas' && (
-              <button
-                type="button"
-                onClick={() => setTemplate('blank-canvas')}
-                className="flex w-full items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 px-3.5 py-2.5 text-left transition-all hover:bg-[#0F3D3E] hover:text-white"
-              >
-                <span className="flex items-center gap-2 text-xs font-bold">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Terreno Livre (Começar do Zero)
-                </span>
-                <span className="font-mono text-[10px] opacity-80">1-clique</span>
-              </button>
-            )}
+            {/* 1-Click Blank Canvas Sandbox + Terrain & 3D Text */}
+            <div className="space-y-1.5">
+              {config.template !== 'blank-canvas' && (
+                <button
+                  type="button"
+                  onClick={() => setTemplate('blank-canvas')}
+                  className="flex w-full items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 px-3.5 py-2 text-left transition-all hover:bg-[#0F3D3E] hover:text-white"
+                >
+                  <span className="flex items-center gap-2 text-xs font-bold">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Terreno Livre (Começar do Zero)
+                  </span>
+                  <span className="font-mono text-[10px] opacity-80">1-clique</span>
+                </button>
+              )}
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={addTerrainSandbox}
+                  className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-[11px] font-bold text-emerald-800 transition-colors hover:bg-emerald-100"
+                >
+                  + Terreno Sandbox
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const txt = window.prompt('Digite o texto do Letreiro / Placa 3D:', 'FORGEOS');
+                    if (txt !== null) addText3DElement(txt);
+                  }}
+                  className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-2.5 py-2 text-[11px] font-bold text-indigo-800 transition-colors hover:bg-indigo-100"
+                >
+                  + Texto / Placa 3D
+                </button>
+              </div>
+            </div>
 
             {/* Freeform 3D Shapes (10 Universal Primitives + Light) */}
             <div>

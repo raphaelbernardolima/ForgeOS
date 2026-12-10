@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { FileText, Printer, X } from 'lucide-react';
 import {
   CAD_MATERIALS,
@@ -26,6 +26,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
   elements,
   displayUnit = 'mm',
 }) => {
+  const [scaleLabel, setScaleLabel] = useState<'Auto' | '1:20' | '1:50' | '1:100' | '1:200'>('Auto');
   const visible = useMemo(() => elements.filter((e) => e.visible), [elements]);
   const summary = useMemo(() => computeEngineeringSummary3D(visible), [visible]);
   const cutReport = useMemo(() => optimizeCutPlan(visible, { stockLengthMm: 6000 }), [visible]);
@@ -74,6 +75,20 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
             </h2>
           </div>
           <div className="flex items-center gap-2">
+            <select
+              value={scaleLabel}
+              onChange={(e) =>
+                setScaleLabel(e.target.value as 'Auto' | '1:20' | '1:50' | '1:100' | '1:200')
+              }
+              title="Escala da Prancha Técnica (LayOut)"
+              className="rounded border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-xs font-bold text-slate-700 outline-none"
+            >
+              <option value="Auto">Escala: Auto</option>
+              <option value="1:20">Escala 1:20</option>
+              <option value="1:50">Escala 1:50</option>
+              <option value="1:100">Escala 1:100</option>
+              <option value="1:200">Escala 1:200</option>
+            </select>
             <button
               type="button"
               onClick={() => window.print()}
@@ -117,7 +132,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                       ? 'CENTÍMETROS (cm)'
                       : 'MILÍMETROS (mm)'}
                 </p>
-                <p>DATA: {new Date().toLocaleDateString('pt-BR')}</p>
+                <p>ESCALA: {scaleLabel.toUpperCase()} · DATA: {new Date().toLocaleDateString('pt-BR')}</p>
               </div>
             </div>
 

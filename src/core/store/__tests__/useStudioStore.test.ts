@@ -252,4 +252,39 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(updatedB.customTextureUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
     expect(updatedB.textureRepeat).toBe(3);
   });
+
+  it('supports Parallel Projection (Ortho), FOV, Radial Array, Sandbox Terrain, 3D Text, IFC 4 & Callouts', () => {
+    // Camera projection & FOV
+    expect(useStudioStore.getState().cameraProjection).toBe('perspective');
+    useStudioStore.getState().toggleCameraProjection();
+    expect(useStudioStore.getState().cameraProjection).toBe('orthographic');
+    useStudioStore.getState().setCameraFov(60);
+    expect(useStudioStore.getState().cameraFov).toBe(60);
+
+    // Radial Array
+    useStudioStore.getState().addPrimitiveShape('cylinder');
+    useStudioStore.getState().radialArraySelectedElement(6, 1200, 360);
+    expect(useStudioStore.getState().customElements.length).toBe(6);
+
+    // BIM IFC 4 + 3D Callout
+    const colId = useStudioStore.getState().customElements[0].id;
+    useStudioStore.getState().setElementIfcClass(colId, 'IfcColumn');
+    useStudioStore.getState().setElementCallout(colId, 'Pilar P1 · Concreto');
+    expect(useStudioStore.getState().customElements[0].ifcClass).toBe('IfcColumn');
+    expect(useStudioStore.getState().customElements[0].calloutNote).toBe('Pilar P1 · Concreto');
+
+    // Sandbox Terrain + Sculpt Smoove
+    useStudioStore.getState().addTerrainSandbox();
+    const terrain = useStudioStore.getState().customElements.find((e) => e.shapeType === 'terrain');
+    expect(terrain).toBeDefined();
+    const centerBefore = terrain!.terrainHeightsMm![40];
+    useStudioStore.getState().sculptTerrain(terrain!.id, 'hill', 300);
+    const terrainAfter = useStudioStore.getState().customElements.find((e) => e.id === terrain!.id);
+    expect(terrainAfter!.terrainHeightsMm![40]).toBeGreaterThan(centerBefore);
+
+    // 3D Text Plaque
+    useStudioStore.getState().addText3DElement('FORGEOS PRO');
+    const txt = useStudioStore.getState().customElements.find((e) => e.shapeType === 'text3d');
+    expect(txt?.textContent).toBe('FORGEOS PRO');
+  });
 });

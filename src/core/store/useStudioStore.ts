@@ -20,6 +20,7 @@ import {
   type CadTemplateId,
   type CatalogPresetId,
   type DisplayUnit,
+  type IfcClassType,
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
@@ -87,6 +88,8 @@ export interface StudioState {
   renderMode: RenderMode;
   lightingMood: LightingMood;
   cameraPreset: CameraPreset;
+  cameraProjection: 'perspective' | 'orthographic';
+  cameraFov: number;
   cameraRevision: number;
   selectedId: string | null;
   selectedIds: string[];
@@ -127,6 +130,8 @@ export interface StudioState {
   setRenderMode: (mode: RenderMode) => void;
   setLightingMood: (mood: LightingMood) => void;
   setCameraPreset: (preset: CameraPreset) => void;
+  toggleCameraProjection: () => void;
+  setCameraFov: (fov: number) => void;
   setSelectedId: (id: string | null) => void;
   toggleSelectId: (id: string, multi: boolean) => void;
   groupSelectedElements: () => void;
@@ -204,7 +209,22 @@ export interface StudioState {
   instantiateComponent: () => void;
   offsetSelectedElement: (insetMm?: number) => void;
   arraySelectedElement: (count: number, axis: 0 | 1 | 2, spacingMm: number) => void;
+  radialArraySelectedElement: (
+    count: number,
+    radiusMm: number,
+    totalAngleDeg?: number,
+  ) => void;
   mirrorSelectedElement: (axis: 'x' | 'z') => void;
+  setElementIfcClass: (id: string, ifcClass: IfcClassType) => void;
+  setElementCallout: (id: string, note: string) => void;
+  addText3DElement: (text: string) => void;
+  addTerrainSandbox: () => void;
+  sculptTerrain: (
+    id: string,
+    mode: 'hill' | 'valley' | 'flatten' | 'random',
+    strengthMm?: number,
+  ) => void;
+  addCustomElementDirect: (el: CadElement3D) => void;
   transformElement: (
     id: string,
     patch: {
@@ -322,6 +342,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     renderMode: 'pbr',
     lightingMood: 'day',
     cameraPreset: 'iso',
+    cameraProjection: 'perspective',
+    cameraFov: 38,
     cameraRevision: 0,
     selectedId: null,
     selectedIds: [],
@@ -376,6 +398,15 @@ export const useStudioStore = create<StudioState>((set, get) => {
         cameraRevision: s.cameraRevision + 1,
         pendingCameraTarget: null,
       })),
+    toggleCameraProjection: () =>
+      set((s) => ({
+        cameraProjection:
+          s.cameraProjection === 'perspective' ? 'orthographic' : 'perspective',
+      })),
+    setCameraFov: (fov) =>
+      set({
+        cameraFov: Math.max(20, Math.min(85, Math.round(fov))),
+      }),
     setSelectedId: (selectedId) =>
       set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
     toggleSelectId: (id, multi) => {
@@ -872,6 +903,18 @@ export const useStudioStore = create<StudioState>((set, get) => {
           y: 700,
           mat: 'plaster-white',
         },
+        terrain: {
+          name: `Terreno Sandbox #${idx}`,
+          size: [8000, 600, 8000],
+          y: 0,
+          mat: 'plaster-white',
+        },
+        text3d: {
+          name: `Letreiro 3D #${idx}`,
+          size: [2200, 480, 90],
+          y: 1600,
+          mat: 'brushed-brass',
+        },
       };
 
       const d = defaults[shape];
@@ -984,6 +1027,196 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedId: newEl.id,
         selectedIds: [newEl.id],
         drawStartPointMm: null,
+      });
+    },
+
+    radialArraySelectedElement: (count, radiusMm, totalAngleDeg = 360) => {
+      const { selectedId } = get();
+      if (!selectedId || count < 2) return;
+      const pool = resolveEditablePool(selectedId);
+      const src = pool.customElements.find((e) => e.id === selectedId);
+      if (!src) return;
+
+      const history = pushHistory();
+      const safeCount = Math.min(36, Math.max(2, Math.round(count)));
+      const rad = Math.max(200, Math.round(radiusMm));
+      const totalRad = (totalAngleDeg * Math.PI) / 180;
+      const stepRad = totalAngleDeg >= 360 ? totalRad / safeCount : totalRad / (safeCount - 1);
+      const [cx, cy, cz] = src.positionMm;
+
+      const clones: CadElement3D[] = [];
+      for (let i = 1; i < safeCount; i++) {
+        const angle = i * stepRad;
+        const nx = Math.round(cx + Math.cos(angle) * rad - rad);
+        const nz = Math.round(cz + Math.sin(angle) * rad);
+        clones.push({
+          ...src,
+          id: `radial-${Date.now()}-${i}`,
+          name: `${src.name} (R${i + 1})`,
+          positionMm: [nx, cy, nz],
+          sizeMm: [...src.sizeMm] as [number, number, number],
+          rotationRad: [src.rotationRad[0], src.rotationRad[1] - angle, src.rotationRad[2]],
+          locked: false,
+          isParametric: false,
+        });
+      }
+
+      const nextCustom = [...pool.customElements, ...clones];
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    setElementIfcClass: (id, ifcClass) => {
+      const pool = resolveEditablePool(id);
+      const nextCustom = pool.customElements.map((el) =>
+        el.id === id ? { ...el, ifcClass } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    setElementCallout: (id, note) => {
+      const pool = resolveEditablePool(id);
+      const trimmed = note.trim();
+      const nextCustom = pool.customElements.map((el) =>
+        el.id === id ? { ...el, calloutNote: trimmed || undefined } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    addText3DElement: (text) => {
+      const clean = text.trim() || 'FORGEOS';
+      const history = pushHistory();
+      const { customElements } = get();
+      const idx = customElements.length + 1;
+      const widthMm = Math.max(1200, Math.min(5000, clean.length * 240));
+
+      const newEl: CadElement3D = {
+        id: `text3d-${Date.now()}-${idx}`,
+        name: `Texto 3D "${clean}"`,
+        layer: 'custom',
+        positionMm: [0, 1800, 900],
+        sizeMm: [widthMm, 480, 90],
+        rotationRad: [0, 0, 0],
+        material: 'brushed-brass',
+        shapeType: 'text3d',
+        textContent: clean,
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: 90,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config: get().config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        selectedIds: [newEl.id],
+        activeTool: 'move',
+      });
+    },
+
+    addTerrainSandbox: () => {
+      const history = pushHistory();
+      const { customElements } = get();
+      const idx = customElements.length + 1;
+      const heights = Array.from({ length: 81 }, (_, i) => {
+        const gx = (i % 9) - 4;
+        const gz = Math.floor(i / 9) - 4;
+        const dist = Math.hypot(gx, gz);
+        return Math.round(Math.max(0, 420 - dist * 90));
+      });
+      const newEl: CadElement3D = {
+        id: `terrain-${Date.now()}-${idx}`,
+        name: `Terreno Sandbox #${idx}`,
+        layer: 'custom',
+        positionMm: [0, 0, 0],
+        sizeMm: [9000, 600, 9000],
+        rotationRad: [0, 0, 0],
+        material: 'plaster-white',
+        customColorHex: '#5B8A57',
+        shapeType: 'terrain',
+        ifcClass: 'IfcSite',
+        terrainHeightsMm: heights,
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: 100,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config: get().config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        selectedIds: [newEl.id],
+      });
+    },
+
+    sculptTerrain: (id, mode, strengthMm = 280) => {
+      const pool = resolveEditablePool(id);
+      const target = pool.customElements.find((e) => e.id === id);
+      if (!target || target.shapeType !== 'terrain') return;
+
+      const prev =
+        target.terrainHeightsMm && target.terrainHeightsMm.length === 81
+          ? target.terrainHeightsMm
+          : new Array<number>(81).fill(0);
+
+      const nextHeights = prev.map((h, i) => {
+        const gx = (i % 9) - 4;
+        const gz = Math.floor(i / 9) - 4;
+        const falloff = Math.max(0, 1 - Math.hypot(gx, gz) / 4.6);
+        if (mode === 'hill') return Math.round(h + falloff * strengthMm);
+        if (mode === 'valley') return Math.round(h - falloff * strengthMm);
+        if (mode === 'flatten') return Math.round(h * 0.25);
+        return Math.round(
+          Math.sin(gx * 0.9 + h * 0.01) * strengthMm + Math.cos(gz * 0.8) * (strengthMm * 0.7),
+        );
+      });
+
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el) =>
+        el.id === id ? { ...el, terrainHeightsMm: nextHeights } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    addCustomElementDirect: (el) => {
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const nextCustom = [...customElements, el];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: el.id,
+        selectedIds: [el.id],
       });
     },
 

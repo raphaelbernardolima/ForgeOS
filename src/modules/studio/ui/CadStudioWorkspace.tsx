@@ -7,6 +7,7 @@ import {
   Camera,
   ChevronDown,
   Circle,
+  Code2,
   Columns3,
   Download,
   FileSpreadsheet,
@@ -32,8 +33,10 @@ import {
   DISPLAY_UNITS,
   METAL_PROFILE_LIST,
   SHOWROOM_TEMPLATES,
+  exportBimReportCsv,
   exportCutListCsv,
   exportElementsToDxf,
+  exportElementsToObj,
   exportElementsToStl,
   exportObject3DToGlb,
   formatLength,
@@ -50,6 +53,7 @@ import { CommandPalette } from './CommandPalette';
 import { ProjectsHubModal } from './ProjectsHubModal';
 import { ForgeQuoteModal } from './ForgeQuoteModal';
 import { ShortcutsModal } from './ShortcutsModal';
+import { ForgeScriptModal } from './ForgeScriptModal';
 
 function triggerDownload(content: string | Blob, filename: string, mime = 'text/plain') {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
@@ -115,6 +119,7 @@ export const CadStudioWorkspace: React.FC = () => {
   const [projectsHubOpen, setProjectsHubOpen] = useState(false);
   const [quoteModalOpen, setQuoteModalOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [scriptModalOpen, setScriptModalOpen] = useState(false);
   const [quoteThumbnail, setQuoteThumbnail] = useState<string | undefined>(undefined);
 
   const {
@@ -364,6 +369,26 @@ export const CadStudioWorkspace: React.FC = () => {
     flashToast('Lista de Corte exportada (.csv)');
   };
 
+  const handleExportObj = () => {
+    triggerDownload(
+      exportElementsToObj(getVisibleElements(), config.modelCode),
+      `forgeos-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.obj`,
+      'text/plain',
+    );
+    setExportMenuOpen(false);
+    flashToast('Modelo Wavefront exportado (.obj)');
+  };
+
+  const handleExportBimCsv = () => {
+    triggerDownload(
+      exportBimReportCsv(getVisibleElements()),
+      `forgeos-bim-ifc4-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.csv`,
+      'text/csv;charset=utf-8',
+    );
+    setExportMenuOpen(false);
+    flashToast('Relatório BIM IFC 4 exportado (.csv)');
+  };
+
   const handleSnapshotPng = () => {
     setExportMenuOpen(false);
     const dataUrl = captureThumbnail();
@@ -519,11 +544,27 @@ export const CadStudioWorkspace: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      onClick={handleExportObj}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <span>Wavefront 3D (Blender/CAD)</span>
+                      <span className="font-mono text-[10px] text-slate-500">.OBJ</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleExportDxf}
                       className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
                       <span>AutoCAD 2D (mm)</span>
                       <span className="font-mono text-[10px] text-slate-500">.DXF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportBimCsv}
+                      className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <span>Relatório BIM (IFC 4)</span>
+                      <span className="font-mono text-[10px] font-bold text-indigo-700">.CSV</span>
                     </button>
                     <button
                       type="button"
@@ -564,6 +605,17 @@ export const CadStudioWorkspace: React.FC = () => {
                     >
                       <Upload className="h-3.5 w-3.5 text-slate-400" />
                       Importar arquivo .forge
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setScriptModalOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Code2 className="h-3.5 w-3.5" />
+                      ForgeScript API (Plugins JS)
                     </button>
                     <button
                       type="button"
@@ -985,6 +1037,11 @@ export const CadStudioWorkspace: React.FC = () => {
       <ShortcutsModal
         isOpen={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
+      />
+
+      <ForgeScriptModal
+        isOpen={scriptModalOpen}
+        onClose={() => setScriptModalOpen(false)}
       />
     </div>
   );

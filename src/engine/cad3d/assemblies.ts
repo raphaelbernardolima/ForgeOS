@@ -1005,5 +1005,92 @@ export function buildModernMansionAssembly(config: ParametricModelConfig): CadEl
     });
   });
 
+  // Slim Black Aluminum Window Mullions (Esquadrias) & Balcony Handrail
+  const mullionXs = [-W * 0.22, 0, W * 0.22, W * 0.46];
+  mullionXs.forEach((mx, i) => {
+    els.push({
+      id: `mansion-gf-mullion-${i + 1}`,
+      name: `Esquadria Preta Térreo #${i + 1}`,
+      layer: 'frame',
+      positionMm: [mx, slab + H1 / 2, D * 0.145],
+      sizeMm: [45, H1 - 40, 55],
+      rotationRad: [0, 0, 0],
+      material: 'carbon-steel',
+      profileType: 'metalon-square',
+      hollowProfile: true,
+      wallThicknessMm: 3,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    });
+  });
+
+  els.push(
+    {
+      id: 'mansion-balcony-handrail',
+      name: 'Corrimão Metálico Varanda',
+      layer: 'frame',
+      positionMm: [W * 0.05, slab + H1 + 280 + 1110, D * 0.42],
+      sizeMm: [W * 1.05, 42, 48],
+      rotationRad: [0, 0, 0],
+      material: 'carbon-steel',
+      profileType: 'metalon-rect',
+      hollowProfile: true,
+      wallThicknessMm: 3,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    },
+    {
+      id: 'mansion-interior-sofa',
+      name: 'Sofá Minimalista Sala',
+      layer: 'custom',
+      positionMm: [W * 0.08, slab + 340, -D * 0.14],
+      sizeMm: [2600, 680, 960],
+      rotationRad: [0, 0, 0],
+      material: 'plaster-white',
+      customColorHex: '#EAE4DC',
+      bevelMm: 45,
+      profileType: 'solid-box',
+      hollowProfile: false,
+      wallThicknessMm: 100,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    },
+    {
+      id: 'mansion-interior-table',
+      name: 'Mesa Centro Carvalho',
+      layer: 'custom',
+      positionMm: [W * 0.08, slab + 190, -D * 0.01],
+      sizeMm: [1400, 380, 750],
+      rotationRad: [0, 0, 0],
+      material: 'oak-wood',
+      bevelMm: 25,
+      profileType: 'solid-box',
+      hollowProfile: false,
+      wallThicknessMm: 60,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    },
+    {
+      id: 'mansion-garden-left',
+      name: 'Jardim Lateral Gramado',
+      layer: 'custom',
+      positionMm: [-W * 0.56, 45, 0],
+      sizeMm: [1200, 90, D * 1.15],
+      rotationRad: [0, 0, 0],
+      material: 'plaster-white',
+      customColorHex: '#567D52',
+      profileType: 'solid-box',
+      hollowProfile: false,
+      wallThicknessMm: 90,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    },
+  );
+
   return els;
 }

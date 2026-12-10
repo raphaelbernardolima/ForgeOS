@@ -18,6 +18,7 @@ import {
   MousePointer2,
   Move,
   PaintBucket,
+  PanelRightOpen,
   Pencil,
   Pentagon,
   Pipette,
@@ -118,6 +119,8 @@ export const CadStudioWorkspace: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [openFlyout, setOpenFlyout] = useState<'draw' | 'transform' | 'paint' | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [cutOptimizerOpen, setCutOptimizerOpen] = useState(false);
   const [sheetNestingOpen, setSheetNestingOpen] = useState(false);
   const [blueprintOpen, setBlueprintOpen] = useState(false);
@@ -187,6 +190,12 @@ export const CadStudioWorkspace: React.FC = () => {
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
 
       const key = e.key.toLowerCase();
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        setInspectorOpen((v) => !v);
+        return;
+      }
 
       if (e.key === 'Escape') {
         setExportMenuOpen(false);
@@ -1043,6 +1052,31 @@ export const CadStudioWorkspace: React.FC = () => {
             sceneGroupRef={sceneGroupRef}
           />
 
+          {/* Reopen Right Inspector Pill (Desktop when collapsed) */}
+          {!cinemaMode && !inspectorOpen && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen(true)}
+              title="Mostrar Painel Direito (Tab)"
+              className="absolute right-4 top-4 z-20 hidden items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-lg backdrop-blur-md transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E] lg:flex"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5" />
+              <span>Painel</span>
+            </button>
+          )}
+
+          {/* Mobile Floating Drawer Trigger (keeps 3D canvas full-screen on phones/tablets) */}
+          {!cinemaMode && (
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen((v) => !v)}
+              className="absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-lg backdrop-blur-md lg:hidden"
+            >
+              <PanelRightOpen className="h-3.5 w-3.5 text-[#0F3D3E]" />
+              <span>{mobileDrawerOpen ? 'Fechar' : 'Painel'}</span>
+            </button>
+          )}
+
           {!cinemaMode && (
             <WelcomeQuickStart
               onStartBlank={() => {
@@ -1055,18 +1089,38 @@ export const CadStudioWorkspace: React.FC = () => {
           )}
         </main>
 
-        {/* Right Figma-Style Inspector */}
-        {!cinemaMode && (
-          <StudioInspector
-            onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
-            onOpenSheetNesting={() => setSheetNestingOpen(true)}
-            onOpenBlueprint={() => setBlueprintOpen(true)}
-            onOpenEngineeringReport={() => setEngineeringReportOpen(true)}
-            onOpenForgeQuote={() => {
-              setQuoteThumbnail(captureThumbnail());
-              setQuoteModalOpen(true);
-            }}
-          />
+        {/* Right Figma-Style Collapsible Inspector (Desktop) */}
+        {!cinemaMode && inspectorOpen && (
+          <div className="hidden h-full lg:block">
+            <StudioInspector
+              onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
+              onOpenSheetNesting={() => setSheetNestingOpen(true)}
+              onOpenBlueprint={() => setBlueprintOpen(true)}
+              onOpenEngineeringReport={() => setEngineeringReportOpen(true)}
+              onOpenForgeQuote={() => {
+                setQuoteThumbnail(captureThumbnail());
+                setQuoteModalOpen(true);
+              }}
+              onCollapse={() => setInspectorOpen(false)}
+            />
+          </div>
+        )}
+
+        {/* Mobile Slide-Up Bottom Sheet Inspector Drawer */}
+        {!cinemaMode && mobileDrawerOpen && (
+          <div className="fixed inset-x-0 bottom-0 z-30 h-[62vh] overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl lg:hidden">
+            <StudioInspector
+              onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
+              onOpenSheetNesting={() => setSheetNestingOpen(true)}
+              onOpenBlueprint={() => setBlueprintOpen(true)}
+              onOpenEngineeringReport={() => setEngineeringReportOpen(true)}
+              onOpenForgeQuote={() => {
+                setQuoteThumbnail(captureThumbnail());
+                setQuoteModalOpen(true);
+              }}
+              onCollapse={() => setMobileDrawerOpen(false)}
+            />
+          </div>
         )}
       </div>
 
@@ -1103,6 +1157,10 @@ export const CadStudioWorkspace: React.FC = () => {
           </span>
 
           <div className="ml-auto flex shrink-0 items-center gap-2.5">
+            <span className="hidden items-center gap-1 text-slate-400 md:inline-flex">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Salvo
+            </span>
             <span className="hidden text-slate-400 md:inline">
               Grid {formatLength(snapMm, displayUnit)}
             </span>

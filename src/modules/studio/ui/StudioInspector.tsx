@@ -19,11 +19,13 @@ import {
   Lightbulb,
   Lock,
   PaintBucket,
+  PanelRightClose,
   Plus,
   RotateCw,
   Ruler,
   Scale,
   Scissors,
+  Search,
   ShieldCheck,
   Sliders,
   SquareDashed,
@@ -79,6 +81,7 @@ interface StudioInspectorProps {
   onOpenBlueprint: () => void;
   onOpenEngineeringReport: () => void;
   onOpenForgeQuote: () => void;
+  onCollapse?: () => void;
 }
 
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
@@ -87,6 +90,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onOpenBlueprint,
   onOpenEngineeringReport,
   onOpenForgeQuote,
+  onCollapse,
 }) => {
   const [tab, setTab] = useState<'design' | 'build' | 'parts' | 'engineering'>('design');
   const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
@@ -95,6 +99,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const [arraySpacingMm, setArraySpacingMm] = useState(150);
   const [showText3dForm, setShowText3dForm] = useState(false);
   const [text3dDraft, setText3dDraft] = useState('FORGEOS');
+  const [outlinerQuery, setOutlinerQuery] = useState('');
   const textureInputRef = useRef<HTMLInputElement | null>(null);
   const floorplanInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -103,6 +108,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     parametricElements,
     customElements,
     hiddenLayers,
+    hiddenElementIds,
     floorplanUnderlay,
     structuralLoads,
     showCenterOfGravity,
@@ -159,6 +165,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     makeComponentFromSelected,
     instantiateComponent,
     hideElement,
+    toggleElementHidden,
   } = useStudioStore();
 
   const allElements = useMemo(
@@ -187,9 +194,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
   return (
     <aside className="flex h-full w-full flex-col border-l border-slate-200/90 bg-white lg:w-[348px] lg:shrink-0">
-      {/* Segmented Control Tabs (Apple / Linear style) */}
-      <div className="shrink-0 border-b border-slate-100 px-4 py-3">
-        <div className="grid grid-cols-4 rounded-xl bg-slate-100/90 p-1">
+      {/* Segmented Control Tabs + Collapse Toggle (Apple / Linear style) */}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-100 px-3 py-2.5">
+        <div className="grid flex-1 grid-cols-4 rounded-xl bg-slate-100/90 p-1">
           {(
             [
               { id: 'design', label: 'Design' },
@@ -212,6 +219,16 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             </button>
           ))}
         </div>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            title="Recolher Painel (Tab)"
+            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <PanelRightClose className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Scrollable Body */}
@@ -1359,34 +1376,96 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   {allElements.length}
                 </span>
               </div>
+              {/* Figma-style Layer Filter Input */}
+              <div className="mb-2 flex items-center rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1 focus-within:border-[#0F3D3E] focus-within:bg-white">
+                <Search className="mr-1.5 h-3 w-3 text-slate-400" />
+                <input
+                  type="text"
+                  value={outlinerQuery}
+                  onChange={(e) => setOutlinerQuery(e.target.value)}
+                  placeholder="Filtrar peças..."
+                  className="w-full bg-transparent text-[11px] text-slate-800 outline-none placeholder:text-slate-400"
+                />
+                {outlinerQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setOutlinerQuery('')}
+                    className="text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
               <div className="max-h-[360px] space-y-1 overflow-y-auto pr-1">
-                {allElements.map((el) => {
-                  const active = selectedId === el.id;
-                  return (
-                    <button
-                      key={el.id}
-                      type="button"
-                      onClick={() => setSelectedId(el.id)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-all ${
-                        active
-                          ? 'bg-[#0F3D3E] font-semibold text-white shadow-xs'
-                          : 'text-slate-700 hover:bg-slate-100/80'
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-2">
-                        <Box className="h-3.5 w-3.5 shrink-0 opacity-75" />
-                        <span className="truncate">{el.name}</span>
-                      </span>
-                      <span
-                        className={`shrink-0 font-mono text-[10px] ${
-                          active ? 'text-white/80' : 'text-slate-400'
+                {allElements
+                  .filter(
+                    (el) =>
+                      !outlinerQuery.trim() ||
+                      el.name.toLowerCase().includes(outlinerQuery.trim().toLowerCase()),
+                  )
+                  .map((el) => {
+                    const active = selectedId === el.id;
+                    const isHidden = hiddenElementIds.includes(el.id);
+                    return (
+                      <div
+                        key={el.id}
+                        className={`group flex w-full items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-xs transition-all ${
+                          active
+                            ? 'bg-[#0F3D3E] font-semibold text-white shadow-xs'
+                            : 'text-slate-700 hover:bg-slate-100/80'
                         }`}
                       >
-                        {formatWeightKg(computeElementMassKg(el))}
-                      </span>
-                    </button>
-                  );
-                })}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedId(el.id)}
+                          className={`flex min-w-0 flex-1 items-center gap-1.5 text-left ${
+                            isHidden ? 'opacity-45 line-through' : ''
+                          }`}
+                        >
+                          <Box className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                          <span className="truncate">{el.name}</span>
+                        </button>
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleElementHidden(el.id)}
+                            title={isHidden ? 'Mostrar peça' : 'Ocultar peça (H)'}
+                            className={`rounded p-1 transition-colors ${
+                              active
+                                ? 'text-white/75 hover:bg-white/15 hover:text-white'
+                                : isHidden
+                                  ? 'text-slate-400 hover:text-slate-800'
+                                  : 'text-slate-400 opacity-0 hover:text-slate-800 group-hover:opacity-100'
+                            }`}
+                          >
+                            {isHidden ? (
+                              <EyeOff className="h-3 w-3" />
+                            ) : (
+                              <Eye className="h-3 w-3" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleElementLock(el.id)}
+                            title={el.locked ? 'Destravar peça' : 'Travar peça'}
+                            className={`rounded p-1 transition-colors ${
+                              active
+                                ? 'text-white/75 hover:bg-white/15 hover:text-white'
+                                : el.locked
+                                  ? 'text-amber-600'
+                                  : 'text-slate-400 opacity-0 hover:text-slate-800 group-hover:opacity-100'
+                            }`}
+                          >
+                            {el.locked ? (
+                              <Lock className="h-3 w-3" />
+                            ) : (
+                              <Unlock className="h-3 w-3" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
             </section>
           </>

@@ -32,7 +32,24 @@ export type CadShapeType =
   | 'text3d'
   | 'lathe'
   | 'arc-wall'
-  | 'tube-sweep';
+  | 'tube-sweep'
+  | 'csg-mesh';
+
+export type CsgBooleanOp = 'subtract' | 'intersect' | 'union';
+
+export interface CsgRecipe3D {
+  op: CsgBooleanOp;
+  base: CadElement3D;
+  tool: CadElement3D;
+}
+
+export interface ConstructionGuide3D {
+  id: string;
+  startMm: [number, number, number];
+  endMm: [number, number, number];
+  kind: 'line' | 'angle';
+  label?: string;
+}
 
 export type LathePreset = 'vase' | 'column' | 'dome' | 'pedestal';
 
@@ -153,6 +170,8 @@ export interface CadElement3D {
   sweepPathMm?: [number, number, number][];
   /** Cross-section radius in mm for tube-sweep (defaults to 45mm) */
   tubeRadiusMm?: number;
+  /** Non-destructive recursive BVH-CSG boolean recipe when shapeType === 'csg-mesh' */
+  csgRecipe?: CsgRecipe3D;
   /** Marks element as an architectural light fixture emitting real Three.js light */
   isLightSource?: boolean;
   lightColorHex?: string;

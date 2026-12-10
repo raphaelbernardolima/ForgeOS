@@ -45,6 +45,9 @@ export {
   type CadElement3D,
   type CadShapeType,
   type CadTemplateId,
+  type ConstructionGuide3D,
+  type CsgBooleanOp,
+  type CsgRecipe3D,
   type IfcClassType,
   type LathePreset,
   type SceneLayerId,
@@ -170,3 +173,10 @@ export {
   booleanIntersect3D,
   booleanUnion3D,
 } from './cad3d/solidTools';
+
+export { buildElementBufferGeometry } from './cad3d/meshCsgKernel';
+
+export {
+  computeFacePushPullPatch,
+  type FacePushPullResult,
+} from './cad3d/facePushPull';

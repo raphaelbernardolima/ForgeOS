@@ -31,6 +31,9 @@ export default defineConfig({
         ],
       },
       workbox: {
+        cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
       },
@@ -49,6 +52,7 @@ export default defineConfig({
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('lucide-react')) return 'vendor-icons';
           if (id.includes('motion')) return 'vendor-motion';
+          if (id.includes('three-bvh-csg') || id.includes('three-mesh-bvh')) return 'vendor-csg';
           if (id.includes('@react-three') || id.includes('three-stdlib')) return 'vendor-r3f';
           if (id.includes('three')) return 'vendor-three';
           return undefined;

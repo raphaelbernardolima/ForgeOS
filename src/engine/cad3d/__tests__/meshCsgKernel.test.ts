@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { buildElementBufferGeometry } from '../meshCsgKernel';
+import type { CadElement3D } from '../parametricBuilder';
+
+const BASE_BLOCK: CadElement3D = {
+  id: 'base-block',
+  name: 'Bloco Concreto',
+  shapeType: 'box',
+  layer: 'custom',
+  positionMm: [0, 500, 0],
+  sizeMm: [1200, 1000, 800],
+  rotationRad: [0, 0, 0],
+  material: 'concrete',
+  wallThicknessMm: 100,
+  hollowProfile: false,
+  isParametric: false,
+  locked: false,
+  visible: true,
+};
+
+const CYLINDER_DRILL: CadElement3D = {
+  id: 'cyl-drill',
+  name: 'Furo Cilíndrico',
+  shapeType: 'cylinder',
+  layer: 'custom',
+  positionMm: [0, 500, 0],
+  sizeMm: [400, 1400, 400],
+  rotationRad: [Math.PI / 2, 0, 0],
+  material: 'carbon-steel',
+  wallThicknessMm: 50,
+  hollowProfile: false,
+  isParametric: false,
+  locked: false,
+  visible: true,
+};
+
+describe('meshCsgKernel (Arbitrary-Mesh BVH-CSG Engine via three-bvh-csg)', () => {
+  it('builds valid non-empty BufferGeometry for standard primitives', () => {
+    const boxGeom = buildElementBufferGeometry(BASE_BLOCK);
+    expect(boxGeom.attributes.position.count).toBeGreaterThan(0);
+    boxGeom.dispose();
+
+    const cylGeom = buildElementBufferGeometry(CYLINDER_DRILL);
+    expect(cylGeom.attributes.position.count).toBeGreaterThan(0);
+    cylGeom.dispose();
+  });
+
+  it('performs true curved cylindrical subtraction from a solid box via BVH-CSG', () => {
+    const csgElement: CadElement3D = {
+      ...BASE_BLOCK,
+      id: 'csg-pierced',
+      shapeType: 'csg-mesh',
+      csgRecipe: {
+        op: 'subtract',
+        base: BASE_BLOCK,
+        tool: CYLINDER_DRILL,
+      },
+    };
+    const result = buildElementBufferGeometry(csgElement);
+    // Subtracting a 28-segment cylinder creates many new carved triangles compared to a 12-triangle box
+    expect(result.attributes.position.count).toBeGreaterThan(100);
+    result.dispose();
+  });
+
+  it('performs union and intersection across arbitrary solids cleanly', () => {
+    const unionEl: CadElement3D = {
+      ...BASE_BLOCK,
+      id: 'csg-union',
+      shapeType: 'csg-mesh',
+      csgRecipe: {
+        op: 'union',
+        base: BASE_BLOCK,
+        tool: CYLINDER_DRILL,
+      },
+    };
+    const intersectEl: CadElement3D = {
+      ...BASE_BLOCK,
+      id: 'csg-intersect',
+      shapeType: 'csg-mesh',
+      csgRecipe: {
+        op: 'intersect',
+        base: BASE_BLOCK,
+        tool: CYLINDER_DRILL,
+      },
+    };
+
+    const gUnion = buildElementBufferGeometry(unionEl);
+    const gIntersect = buildElementBufferGeometry(intersectEl);
+    expect(gUnion.attributes.position.count).toBeGreaterThan(60);
+    expect(gIntersect.attributes.position.count).toBeGreaterThan(60);
+    gUnion.dispose();
+    gIntersect.dispose();
+  });
+});

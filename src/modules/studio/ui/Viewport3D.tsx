@@ -54,6 +54,7 @@ import {
 import {
   useStudioStore,
   type CameraPreset,
+  type FloorplanUnderlay,
   type LightingMood,
   type RenderMode,
   type StudioTool,
@@ -173,6 +174,56 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
         posAttr.setY(i, hMm * MM_TO_M);
       }
       posAttr.needsUpdate = true;
+      geom.computeVertexNormals();
+      return geom;
+    }
+
+    if (element.shapeType === 'lathe') {
+      const [wMm, hMm, dMm] = element.sizeMm;
+      const r = (Math.min(wMm, dMm) / 2) * MM_TO_M;
+      const h = hMm * MM_TO_M;
+      const preset = element.lathePreset ?? 'vase';
+
+      const profileNorm: [number, number][] =
+        preset === 'column'
+          ? [
+              [1.0, 0.0],
+              [1.0, 0.08],
+              [0.78, 0.12],
+              [0.72, 0.16],
+              [0.68, 0.84],
+              [0.74, 0.88],
+              [0.98, 0.93],
+              [1.0, 1.0],
+            ]
+          : preset === 'dome'
+            ? Array.from({ length: 12 }, (_, i) => {
+                const t = i / 11;
+                const ang = t * (Math.PI / 2);
+                return [Math.cos(ang), Math.sin(ang)] as [number, number];
+              })
+            : preset === 'pedestal'
+              ? [
+                  [0.65, 0.0],
+                  [0.65, 0.06],
+                  [0.24, 0.14],
+                  [0.18, 0.88],
+                  [1.0, 0.92],
+                  [1.0, 1.0],
+                  [0.0, 1.0],
+                ]
+              : [
+                  [0.42, 0.0],
+                  [0.52, 0.08],
+                  [0.98, 0.34],
+                  [0.92, 0.58],
+                  [0.44, 0.78],
+                  [0.58, 0.94],
+                  [0.62, 1.0],
+                ];
+
+      const pts = profileNorm.map(([rx, ry]) => new THREE.Vector2(rx * r, (ry - 0.5) * h));
+      const geom = new THREE.LatheGeometry(pts, 32);
       geom.computeVertexNormals();
       return geom;
     }
@@ -671,6 +722,43 @@ const ArchitecturalScaleFigure: React.FC<{ position: [number, number, number] }>
   </group>
 );
 
+const FloorplanUnderlayMesh: React.FC<{ underlay: FloorplanUnderlay }> = ({ underlay }) => {
+  const [tex, setTex] = useState<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loaded: THREE.Texture | null = null;
+    new THREE.TextureLoader().load(underlay.dataUrl, (t) => {
+      if (cancelled) {
+        t.dispose();
+        return;
+      }
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.needsUpdate = true;
+      loaded = t;
+      setTex(t);
+    });
+    return () => {
+      cancelled = true;
+      loaded?.dispose();
+    };
+  }, [underlay.dataUrl]);
+
+  if (!tex) return null;
+
+  return (
+    <mesh
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[0, 0.004, 0]}
+      raycast={() => null}
+      receiveShadow
+    >
+      <planeGeometry args={[underlay.widthMm * MM_TO_M, underlay.depthMm * MM_TO_M]} />
+      <meshBasicMaterial map={tex} transparent opacity={underlay.opacity} depthWrite={false} />
+    </mesh>
+  );
+};
+
 interface Viewport3DProps {
   canvasContainerRef?: React.RefObject<HTMLDivElement | null>;
   sceneGroupRef?: React.RefObject<THREE.Group | null>;
@@ -747,6 +835,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     polygonDraftPointsMm,
     savedScenes,
     importedModels,
+    floorplanUnderlay,
     sunStudyEnabled,
     sunHour,
     sectionCutEnabled,
@@ -2122,6 +2211,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </Html>
           </group>
         )}
+
+        {floorplanUnderlay && <FloorplanUnderlayMesh underlay={floorplanUnderlay} />}
 
         <ContactShadows position={[0, 0.002, 0]} opacity={0.32} scale={14} blur={2.4} far={5} />
 

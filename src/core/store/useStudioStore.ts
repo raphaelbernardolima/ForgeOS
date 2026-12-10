@@ -14,6 +14,7 @@ import {
   buildParametricScene,
   createCatalogElement,
   cutOpeningInWall,
+  decodeSceneFromHash,
   parseCopilotPrompt,
   type CadElement3D,
   type CadShapeType,
@@ -21,6 +22,7 @@ import {
   type CatalogPresetId,
   type DisplayUnit,
   type IfcClassType,
+  type LathePreset,
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
@@ -61,6 +63,13 @@ export interface ImportedModel3D {
   url: string;
   positionMm: [number, number, number];
   scale: number;
+}
+
+export interface FloorplanUnderlay {
+  dataUrl: string;
+  widthMm: number;
+  depthMm: number;
+  opacity: number;
 }
 
 interface StudioSnapshot {
@@ -109,6 +118,7 @@ export interface StudioState {
   savedScenes: CameraScene[];
   pendingCameraTarget: { pos: [number, number, number]; target: [number, number, number] } | null;
   importedModels: ImportedModel3D[];
+  floorplanUnderlay: FloorplanUnderlay | null;
 
   // Real-Time Architectural Sun Study, Live 3D Section Cut, Exploded View, Cinema & Walkthrough
   sunStudyEnabled: boolean;
@@ -167,6 +177,10 @@ export interface StudioState {
   clearPendingCamera: () => void;
   addImportedModel: (name: string, format: 'glb' | 'stl', url: string) => void;
   removeImportedModel: (id: string) => void;
+  setFloorplanUnderlay: (underlay: FloorplanUnderlay) => void;
+  updateFloorplanUnderlay: (patch: Partial<FloorplanUnderlay>) => void;
+  clearFloorplanUnderlay: () => void;
+  addLatheShape: (preset: LathePreset) => void;
   loadProjectSnapshot: (config: ParametricModelConfig, customElements: CadElement3D[]) => void;
   runCopilotPrompt: (prompt: string) => string;
 
@@ -258,6 +272,10 @@ function snapValue(val: number, step: number): number {
 }
 
 function loadInitialSnapshot(): StudioSnapshot {
+  if (typeof window !== 'undefined' && window.location.hash.startsWith('#scene=')) {
+    const shared = decodeSceneFromHash(window.location.hash);
+    if (shared) return shared;
+  }
   const saved = localStorageRepository.load<StudioSnapshot | null>(STORAGE_KEY, null);
   if (saved && saved.config && Array.isArray(saved.customElements)) {
     return saved;
@@ -361,6 +379,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     savedScenes: [],
     pendingCameraTarget: null,
     importedModels: [],
+    floorplanUnderlay: null,
 
     sunStudyEnabled: false,
     sunHour: 10.5,
@@ -915,6 +934,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
           y: 1600,
           mat: 'brushed-brass',
         },
+        lathe: {
+          name: `Peça Torneada 3D #${idx}`,
+          size: [600, 900, 600],
+          y: 450,
+          mat: 'travertine-marble',
+        },
       };
 
       const d = defaults[shape];
@@ -1217,6 +1242,57 @@ export const useStudioStore = create<StudioState>((set, get) => {
         customElements: nextCustom,
         selectedId: el.id,
         selectedIds: [el.id],
+      });
+    },
+
+    setFloorplanUnderlay: (floorplanUnderlay) => set({ floorplanUnderlay }),
+    updateFloorplanUnderlay: (patch) =>
+      set((s) => ({
+        floorplanUnderlay: s.floorplanUnderlay ? { ...s.floorplanUnderlay, ...patch } : null,
+      })),
+    clearFloorplanUnderlay: () => set({ floorplanUnderlay: null }),
+
+    addLatheShape: (preset) => {
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const idx = customElements.length + 1;
+
+      const presets: Record<
+        LathePreset,
+        { name: string; size: [number, number, number]; mat: BaseMaterial }
+      > = {
+        vase: { name: `Vaso Torneado #${idx}`, size: [480, 720, 480], mat: 'terracotta-brick' },
+        column: { name: `Coluna Clássica #${idx}`, size: [520, 2800, 520], mat: 'travertine-marble' },
+        dome: { name: `Cúpula / Lustre #${idx}`, size: [1800, 900, 1800], mat: 'brushed-brass' },
+        pedestal: { name: `Mesa Pedestal #${idx}`, size: [1100, 780, 1100], mat: 'oak-wood' },
+      };
+
+      const spec = presets[preset];
+      const newEl: CadElement3D = {
+        id: `lathe-${preset}-${Date.now()}-${idx}`,
+        name: spec.name,
+        layer: 'custom',
+        positionMm: [((idx % 3) - 1) * 700, Math.round(spec.size[1] / 2), 900],
+        sizeMm: spec.size,
+        rotationRad: [0, 0, 0],
+        material: spec.mat,
+        shapeType: 'lathe',
+        lathePreset: preset,
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: 80,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        selectedIds: [newEl.id],
+        activeTool: 'move',
       });
     },
 

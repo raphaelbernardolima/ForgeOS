@@ -46,6 +46,7 @@ export {
   type CadShapeType,
   type CadTemplateId,
   type IfcClassType,
+  type LathePreset,
   type SceneLayerId,
   type ParametricModelConfig,
   type EngineeringSummary3D,
@@ -147,3 +148,9 @@ export {
 } from './engineering/bimReport';
 
 export { exportElementsToObj } from './cad3d/objExporter';
+
+export {
+  encodeSceneToHash,
+  decodeSceneFromHash,
+  type SharedScenePayload,
+} from './cad3d/shareCodec';

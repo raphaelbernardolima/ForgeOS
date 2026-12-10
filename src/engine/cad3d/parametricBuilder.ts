@@ -29,7 +29,10 @@ export type CadShapeType =
   | 'stairs'
   | 'capsule'
   | 'terrain'
-  | 'text3d';
+  | 'text3d'
+  | 'lathe';
+
+export type LathePreset = 'vase' | 'column' | 'dome' | 'pedestal';
 
 export type IfcClassType =
   | 'IfcWall'
@@ -137,6 +140,8 @@ export interface CadElement3D {
   calloutNote?: string;
   /** Optional 9x9 heightfield grid in mm for sculptable Sandbox terrain */
   terrainHeightsMm?: number[];
+  /** Optional 360° revolution profile preset when shapeType === 'lathe' (Follow Me) */
+  lathePreset?: LathePreset;
   /** Marks element as an architectural light fixture emitting real Three.js light */
   isLightSource?: boolean;
   lightColorHex?: string;

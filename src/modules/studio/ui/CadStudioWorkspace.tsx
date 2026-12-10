@@ -13,6 +13,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   HelpCircle,
+  Link2,
   Maximize2,
   MousePointer2,
   Move,
@@ -33,6 +34,7 @@ import {
   DISPLAY_UNITS,
   METAL_PROFILE_LIST,
   SHOWROOM_TEMPLATES,
+  encodeSceneToHash,
   exportBimReportCsv,
   exportCutListCsv,
   exportElementsToDxf,
@@ -389,6 +391,23 @@ export const CadStudioWorkspace: React.FC = () => {
     flashToast('Relatório BIM IFC 4 exportado (.csv)');
   };
 
+  const handleCopyShareLink = async () => {
+    setExportMenuOpen(false);
+    try {
+      const hash = encodeSceneToHash(config, customElements);
+      const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+      window.history.replaceState(null, '', hash);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        flashToast('Link 3D copiado! Cole no WhatsApp ou navegador.');
+      } else {
+        flashToast('URL atualizada com a cena 3D!');
+      }
+    } catch {
+      flashToast('Não foi possível gerar o link compartilhável.');
+    }
+  };
+
   const handleSnapshotPng = () => {
     setExportMenuOpen(false);
     const dataUrl = captureThumbnail();
@@ -605,6 +624,14 @@ export const CadStudioWorkspace: React.FC = () => {
                     >
                       <Upload className="h-3.5 w-3.5 text-slate-400" />
                       Importar arquivo .forge
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareLink()}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[#0F3D3E] hover:bg-[#E6F0F0]"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      Copiar Link 3D Compartilhável
                     </button>
                     <button
                       type="button"

@@ -287,4 +287,27 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     const txt = useStudioStore.getState().customElements.find((e) => e.shapeType === 'text3d');
     expect(txt?.textContent).toBe('FORGEOS PRO');
   });
+
+  it('supports Lathe 3D Revolution (Follow Me) and Floorplan Underlay management', () => {
+    useStudioStore.getState().addLatheShape('vase');
+    useStudioStore.getState().addLatheShape('column');
+    expect(useStudioStore.getState().customElements.length).toBe(2);
+    expect(useStudioStore.getState().customElements[0].shapeType).toBe('lathe');
+    expect(useStudioStore.getState().customElements[0].lathePreset).toBe('vase');
+    expect(useStudioStore.getState().customElements[1].lathePreset).toBe('column');
+
+    useStudioStore.getState().setFloorplanUnderlay({
+      dataUrl: 'data:image/png;base64,abc',
+      widthMm: 10000,
+      depthMm: 8000,
+      opacity: 0.65,
+    });
+    expect(useStudioStore.getState().floorplanUnderlay?.widthMm).toBe(10000);
+
+    useStudioStore.getState().updateFloorplanUnderlay({ opacity: 0.4 });
+    expect(useStudioStore.getState().floorplanUnderlay?.opacity).toBe(0.4);
+
+    useStudioStore.getState().clearFloorplanUnderlay();
+    expect(useStudioStore.getState().floorplanUnderlay).toBeNull();
+  });
 });

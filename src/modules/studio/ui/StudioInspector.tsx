@@ -1,0 +1,916 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowDownToLine,
+  Box,
+  Circle,
+  Copy,
+  Cylinder,
+  Eye,
+  EyeOff,
+  FileText,
+  Grid2x2,
+  Group,
+  Layers,
+  Lightbulb,
+  Lock,
+  PaintBucket,
+  RotateCw,
+  Ruler,
+  Scale,
+  Scissors,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  Triangle,
+  Ungroup,
+  Unlock,
+} from 'lucide-react';
+import {
+  ARCHITECTURAL_CATALOG,
+  CAD_MATERIALS,
+  CAD_MATERIAL_LIST,
+  MATERIAL_CATEGORIES,
+  METAL_PROFILE_LIST,
+  analyzeStructure,
+  computeElementMassKg,
+  computeEngineeringSummary3D,
+  optimizeCutPlan,
+  optimizeSheetNesting2D,
+  type CatalogItemCategory,
+  type MaterialCategory,
+  type MetalProfileType,
+  type SceneLayerId,
+} from '@/engine';
+import { useStudioStore } from '@/core/store/useStudioStore';
+import { formatCurrencyBRL, formatLinearMeters, formatWeightKg } from '@/core/utils/formatters';
+import { SmartColorPicker } from './SmartColorPicker';
+
+const LAYER_LABELS: { id: SceneLayerId; label: string }[] = [
+  { id: 'frame', label: 'Estrutura Principal' },
+  { id: 'slats', label: 'Brises / Painéis' },
+  { id: 'bracing', label: 'Reforços & Vidros' },
+  { id: 'hardware', label: 'Ferragens & Automação' },
+  { id: 'custom', label: 'Peças Livres (Sketch)' },
+];
+
+interface StudioInspectorProps {
+  onOpenCutOptimizer: () => void;
+  onOpenSheetNesting: () => void;
+  onOpenBlueprint: () => void;
+  onOpenForgeQuote: () => void;
+}
+
+export const StudioInspector: React.FC<StudioInspectorProps> = ({
+  onOpenCutOptimizer,
+  onOpenSheetNesting,
+  onOpenBlueprint,
+  onOpenForgeQuote,
+}) => {
+  const [tab, setTab] = useState<'design' | 'build' | 'parts' | 'engineering'>('design');
+  const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
+  const [catalogCategory, setCatalogCategory] = useState<CatalogItemCategory>('house');
+  const [arrayCount, setArrayCount] = useState(4);
+  const [arraySpacingMm, setArraySpacingMm] = useState(150);
+
+  const {
+    config,
+    parametricElements,
+    customElements,
+    hiddenLayers,
+    activeTool,
+    activePaintColorHex,
+    activePaintFinish,
+    selectedId,
+    selectedIds,
+    setSelectedId,
+    groupSelectedElements,
+    ungroupSelectedElements,
+    alignSelectedElements,
+    addArchitecturalLight,
+    setActivePaint,
+    setRenderMode,
+    updateConfig,
+    setMaterial,
+    toggleLayerVisibility,
+    addCatalogPreset,
+    addPrimitiveShape,
+    paintElement,
+    clearElementCustomColor,
+    alignSelectedToFloor,
+    cutOpeningWithSelected,
+    transformElement,
+    duplicateSelectedElement,
+    arraySelectedElement,
+    mirrorSelectedElement,
+    setElementMaterial,
+    setElementProfile,
+    toggleElementLock,
+    renameElement,
+    deleteSelectedElement,
+  } = useStudioStore();
+
+  const allElements = useMemo(
+    () =>
+      [...parametricElements, ...customElements].map((el) => ({
+        ...el,
+        visible: el.visible && !hiddenLayers[el.layer],
+      })),
+    [parametricElements, customElements, hiddenLayers],
+  );
+
+  const visibleElements = useMemo(() => allElements.filter((e) => e.visible), [allElements]);
+  const summary = useMemo(() => computeEngineeringSummary3D(visibleElements), [visibleElements]);
+  const cut1D = useMemo(() => optimizeCutPlan(visibleElements), [visibleElements]);
+  const nest2D = useMemo(() => optimizeSheetNesting2D(visibleElements), [visibleElements]);
+  const stress = useMemo(() => analyzeStructure(visibleElements), [visibleElements]);
+
+  const selectedElement = useMemo(
+    () => allElements.find((el) => el.id === selectedId) ?? null,
+    [allElements, selectedId],
+  );
+
+  return (
+    <aside className="flex h-full w-full flex-col border-l border-slate-200/90 bg-white lg:w-[348px] lg:shrink-0">
+      {/* Segmented Control Tabs (Apple / Linear style) */}
+      <div className="shrink-0 border-b border-slate-100 px-4 py-3">
+        <div className="grid grid-cols-4 rounded-xl bg-slate-100/90 p-1">
+          {(
+            [
+              { id: 'design', label: 'Design' },
+              { id: 'build', label: 'Construir' },
+              { id: 'parts', label: `Peças` },
+              { id: 'engineering', label: 'Eng.' },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                tab === item.id
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Scrollable Body */}
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {/* Paint Bucket Active Card */}
+        {activeTool === 'paint' && (
+          <section className="rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/50 p-3.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#0F3D3E]">
+              <PaintBucket className="h-4 w-4" />
+              Balde de Tinta Ativo — Clique nas Peças 3D
+            </div>
+            <SmartColorPicker
+              colorHex={activePaintColorHex}
+              finish={activePaintFinish}
+              onApply={(hex, finish) => setActivePaint(hex, finish)}
+            />
+          </section>
+        )}
+
+        {/* Multi-Selection Group & Alignment Card */}
+        {selectedIds.length >= 2 && (
+          <section className="space-y-2 rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 p-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#0F3D3E]">
+                {selectedIds.length} peças selecionadas
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={groupSelectedElements}
+                  title="Agrupar seleção (Ctrl+G)"
+                  className="flex items-center gap-1 rounded-lg bg-[#0F3D3E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+                >
+                  <Group className="h-3.5 w-3.5" />
+                  Agrupar
+                </button>
+                <button
+                  type="button"
+                  onClick={ungroupSelectedElements}
+                  title="Desagrupar (Ctrl+Shift+G)"
+                  className="rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:border-[#0F3D3E]"
+                >
+                  <Ungroup className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+              <button
+                type="button"
+                onClick={() => alignSelectedElements('center-x')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Alinhar X
+              </button>
+              <button
+                type="button"
+                onClick={() => alignSelectedElements('center-z')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Alinhar Z
+              </button>
+              <button
+                type="button"
+                onClick={() => alignSelectedElements('floor')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Piso Y=0
+              </button>
+              <button
+                type="button"
+                onClick={() => alignSelectedElements('stack-y')}
+                className="rounded-lg border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Empilhar
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Full SketchUp Direct Transform & Color Card (Works on 100% of Scene Elements!) */}
+        {selectedElement && (
+          <section className="space-y-3 rounded-xl border border-[#0F3D3E]/25 bg-[#0F3D3E]/[0.04] p-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <span className="inline-flex items-center rounded-full bg-[#0F3D3E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E]">
+                  Editável · {formatWeightKg(computeElementMassKg(selectedElement))}
+                </span>
+                <input
+                  type="text"
+                  value={selectedElement.name}
+                  onChange={(e) => renameElement(selectedElement.id, e.target.value)}
+                  className="mt-1 w-full rounded-md bg-transparent text-sm font-bold text-slate-900 outline-none focus:bg-white focus:px-1.5"
+                />
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => cutOpeningWithSelected()}
+                  title="Recortar vão (porta/janela) na parede que encosta nesta peça (CSG)"
+                  className="rounded-lg border border-[#0F3D3E]/30 bg-[#E6F0F0] p-1.5 text-[#0F3D3E] shadow-2xs transition-colors hover:bg-[#0F3D3E] hover:text-white"
+                >
+                  <Scissors className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={duplicateSelectedElement}
+                  title="Duplicar (Ctrl+D)"
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleElementLock(selectedElement.id)}
+                  title={selectedElement.locked ? 'Destravar' : 'Travar'}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs hover:border-[#0F3D3E]"
+                >
+                  {selectedElement.locked ? (
+                    <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteSelectedElement}
+                  title="Excluir (Del)"
+                  className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 shadow-2xs hover:bg-red-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Direct Numeric Size (L / H / P in mm) */}
+            <div>
+              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Tamanho (mm)
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['L', 'H', 'P'] as const).map((label, axis) => (
+                  <label
+                    key={label}
+                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                  >
+                    <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
+                      {label}
+                    </span>
+                    <input
+                      type="number"
+                      min={10}
+                      step={50}
+                      value={Math.round(selectedElement.sizeMm[axis])}
+                      onChange={(e) => {
+                        const next: [number, number, number] = [...selectedElement.sizeMm];
+                        next[axis] = Math.max(10, Number(e.target.value) || 10);
+                        transformElement(selectedElement.id, { sizeMm: next });
+                      }}
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Direct Numeric Position (X / Y / Z in mm) + Align to Floor */}
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Posição (mm)
+                </span>
+                <button
+                  type="button"
+                  onClick={alignSelectedToFloor}
+                  className="flex items-center gap-1 text-[10px] font-semibold text-[#0F3D3E] hover:underline"
+                >
+                  <ArrowDownToLine className="h-3 w-3" />
+                  Apoiar no Piso
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['X', 'Y', 'Z'] as const).map((label, axis) => (
+                  <label
+                    key={label}
+                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                  >
+                    <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
+                      {label}
+                    </span>
+                    <input
+                      type="number"
+                      step={50}
+                      value={Math.round(selectedElement.positionMm[axis])}
+                      onChange={(e) => {
+                        const next: [number, number, number] = [...selectedElement.positionMm];
+                        next[axis] = Number(e.target.value) || 0;
+                        transformElement(selectedElement.id, { positionMm: next });
+                      }}
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Direct Numeric Rotation (degrees) + Quick +90° */}
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Rotação (°)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: [number, number, number] = [...selectedElement.rotationRad];
+                    next[1] += Math.PI / 2;
+                    transformElement(selectedElement.id, { rotationRad: next });
+                  }}
+                  className="flex items-center gap-1 text-[10px] font-semibold text-[#0F3D3E] hover:underline"
+                >
+                  <RotateCw className="h-3 w-3" />
+                  +90° Y
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['RX', 'RY', 'RZ'] as const).map((label, axis) => (
+                  <label
+                    key={label}
+                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                  >
+                    <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
+                      {label}
+                    </span>
+                    <input
+                      type="number"
+                      step={15}
+                      value={Math.round((selectedElement.rotationRad[axis] * 180) / Math.PI)}
+                      onChange={(e) => {
+                        const deg = Number(e.target.value) || 0;
+                        const next: [number, number, number] = [...selectedElement.rotationRad];
+                        next[axis] = (deg * Math.PI) / 180;
+                        transformElement(selectedElement.id, { rotationRad: next });
+                      }}
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Smart Color Picker (PT-BR names + #HEX + PBR Finish) */}
+            <div className="border-t border-[#0F3D3E]/10 pt-3">
+              <SmartColorPicker
+                colorHex={
+                  selectedElement.customColorHex ?? CAD_MATERIALS[selectedElement.material].colorHex
+                }
+                finish={selectedElement.surfaceFinish ?? 'satin'}
+                onApply={(hex, finish) => paintElement(selectedElement.id, hex, finish)}
+                onResetTexture={
+                  selectedElement.customColorHex
+                    ? () => clearElementCustomColor(selectedElement.id)
+                    : undefined
+                }
+              />
+            </div>
+
+            {/* Per-Part Profile & PBR Material */}
+            <div className="space-y-2 border-t border-[#0F3D3E]/10 pt-3">
+              <select
+                value={selectedElement.profileType ?? 'metalon-square'}
+                onChange={(e) =>
+                  setElementProfile(selectedElement.id, e.target.value as MetalProfileType)
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#0F3D3E]"
+              >
+                {METAL_PROFILE_LIST.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Perfil: {p.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setElementMaterial(selectedElement.id, m.id)}
+                    className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-all ${
+                      selectedElement.material === m.id && !selectedElement.customColorHex
+                        ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                      style={{ backgroundColor: m.colorHex }}
+                    />
+                    <span className="truncate">{m.shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Array Linear & Mirror */}
+            <div className="flex items-center gap-1.5 border-t border-[#0F3D3E]/10 pt-2.5">
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={arrayCount}
+                onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
+                className="w-11 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
+              />
+              <span className="text-xs text-slate-400">×</span>
+              <input
+                type="number"
+                min={20}
+                step={10}
+                value={arraySpacingMm}
+                onChange={(e) => setArraySpacingMm(Math.max(20, Number(e.target.value) || 100))}
+                className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
+              />
+              <button
+                type="button"
+                onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
+                className="flex-1 rounded-lg bg-[#0F3D3E] py-1.5 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+              >
+                Array
+              </button>
+              <button
+                type="button"
+                onClick={() => mirrorSelectedElement('x')}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Esp. X
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 1: DESIGN */}
+        {tab === 'design' && (
+          <>
+            {/* Dimensions Card */}
+            <section className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="mb-3 flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Ruler className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                Dimensões Principais
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block">
+                  <span className="text-[11px] font-medium text-slate-500">Largura</span>
+                  <div className="mt-1 flex items-center rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 transition-all focus-within:border-[#0F3D3E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0F3D3E]/15">
+                    <input
+                      type="number"
+                      min={800}
+                      max={8000}
+                      step={50}
+                      value={config.widthMm}
+                      onChange={(e) =>
+                        updateConfig({ widthMm: Math.max(800, Number(e.target.value) || 800) })
+                      }
+                      className="w-full bg-transparent font-mono text-sm font-semibold text-slate-900 outline-none"
+                    />
+                    <span className="font-mono text-[11px] text-slate-400">mm</span>
+                  </div>
+                </label>
+
+                <label className="block">
+                  <span className="text-[11px] font-medium text-slate-500">Altura</span>
+                  <div className="mt-1 flex items-center rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 transition-all focus-within:border-[#0F3D3E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0F3D3E]/15">
+                    <input
+                      type="number"
+                      min={config.template === 'guardrail-nbr' ? 1100 : 900}
+                      max={4500}
+                      step={50}
+                      value={config.heightMm}
+                      onChange={(e) =>
+                        updateConfig({ heightMm: Math.max(900, Number(e.target.value) || 900) })
+                      }
+                      className="w-full bg-transparent font-mono text-sm font-semibold text-slate-900 outline-none"
+                    />
+                    <span className="font-mono text-[11px] text-slate-400">mm</span>
+                  </div>
+                </label>
+              </div>
+            </section>
+
+            {/* Universal PBR Material Library Card */}
+            <section className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                  <Sliders className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  Material PBR
+                </span>
+                <div className="flex rounded-lg bg-slate-100 p-0.5">
+                  {MATERIAL_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setMatCategory(cat.id)}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-all ${
+                        matCategory === cat.id
+                          ? 'bg-white text-slate-900 shadow-2xs'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((mat) => {
+                  const active = config.material === mat.id;
+                  return (
+                    <button
+                      key={mat.id}
+                      type="button"
+                      onClick={() => setMaterial(mat.id)}
+                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-all ${
+                        active
+                          ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white shadow-sm'
+                          : 'border-slate-200/90 bg-slate-50/50 text-slate-700 hover:border-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      <span
+                        className="h-4 w-4 shrink-0 rounded-full border border-black/15 shadow-inner"
+                        style={{ backgroundColor: mat.colorHex }}
+                      />
+                      <span className="truncate text-xs font-semibold">{mat.shortLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Profile Wall Thickness */}
+              <div className="mt-4 border-t border-slate-100 pt-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-600">Espessura de Parede</span>
+                  <span className="rounded-md bg-[#E6F0F0] px-2 py-0.5 font-mono text-xs font-bold text-[#0F3D3E]">
+                    {config.profileThicknessMm.toFixed(1)} mm
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={1.5}
+                  max={5.0}
+                  step={0.5}
+                  value={config.profileThicknessMm}
+                  onChange={(e) => updateConfig({ profileThicknessMm: Number(e.target.value) })}
+                  className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-slate-200 accent-[#0F3D3E]"
+                />
+                <div className="mt-1 flex justify-between font-mono text-[10px] text-slate-400">
+                  <span>1.5 mm (Leve)</span>
+                  <span>5.0 mm (Pesado)</span>
+                </div>
+              </div>
+            </section>
+
+            {/* Estimated Mass Card (Figma ForgeFlow clean slate-blue card) */}
+            <section className="rounded-xl border border-slate-200/80 bg-gradient-to-br from-[#F1F6FA] to-[#E8F1F5] p-4">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <Scale className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  Massa Estimada
+                </span>
+                <span className="rounded-full bg-white/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
+                  {formatLinearMeters(summary.totalLinearMeters)}
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="font-display text-3xl font-extrabold tracking-tight text-slate-900">
+                  {formatWeightKg(summary.estimatedMassKg).replace(' kg', '')}
+                </span>
+                <span className="font-mono text-sm font-semibold text-slate-500">kg</span>
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* TAB 2: CONSTRUIR DO ZERO (FORMAS LIVRES + CASAS, MANSÕES & MÓVEIS 1-CLIQUE) */}
+        {tab === 'build' && (
+          <div className="space-y-3.5">
+            {/* Freeform 3D Shapes (SketchUp Primitives) */}
+            <div>
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Formas Livres 3D
+              </p>
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('cylinder')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Cylinder className="h-4 w-4 text-[#0F3D3E]" />
+                  Cilindro
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('wedge')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Triangle className="h-4 w-4 text-[#0F3D3E]" />
+                  Telhado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('sphere')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Circle className="h-4 w-4 text-[#0F3D3E]" />
+                  Esfera
+                </button>
+                <button
+                  type="button"
+                  onClick={addArchitecturalLight}
+                  title="Adicionar Spot de Luz Quente 2700K (brilha no Modo Noite!)"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 py-2 text-[10px] font-semibold text-amber-800 transition-all hover:border-amber-400"
+                >
+                  <Lightbulb className="h-4 w-4 text-amber-500" />
+                  Spot Luz
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setCatalogCategory('house')}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                  catalogCategory === 'house'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Casas & Mansões
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatalogCategory('furniture')}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                  catalogCategory === 'furniture'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Móveis do Zero
+              </button>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              Clique para adicionar à cena 3D e use o <strong>Gizmo (M/P/Q)</strong> ou a tecla{' '}
+              <strong>W</strong> (Erguer Parede) para montar livremente.
+            </p>
+
+            <div className="space-y-2">
+              {ARCHITECTURAL_CATALOG.filter((item) => item.category === catalogCategory).map(
+                (item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => addCatalogPreset(item.id)}
+                    className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="text-xs font-bold text-slate-900">{item.name}</p>
+                      <p className="truncate text-[11px] text-slate-500">{item.description}</p>
+                    </div>
+                    <span className="shrink-0 rounded-lg bg-[#E6F0F0] px-2 py-1 font-mono text-[10px] font-bold text-[#0F3D3E]">
+                      + Add
+                    </span>
+                  </button>
+                ),
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: PEÇAS (OUTLINER + CAMADAS) */}
+        {tab === 'parts' && (
+          <>
+            <section className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <Layers className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                Camadas
+              </p>
+              <div className="space-y-0.5">
+                {LAYER_LABELS.map((layer) => {
+                  const hidden = hiddenLayers[layer.id];
+                  return (
+                    <button
+                      key={layer.id}
+                      type="button"
+                      onClick={() => toggleLayerVisibility(layer.id)}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-slate-50"
+                    >
+                      <span
+                        className={
+                          hidden ? 'text-slate-400 line-through' : 'font-medium text-slate-700'
+                        }
+                      >
+                        {layer.label}
+                      </span>
+                      {hidden ? (
+                        <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-slate-200/80 bg-white p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">Árvore da Cena</span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-500">
+                  {allElements.length}
+                </span>
+              </div>
+              <div className="max-h-[360px] space-y-1 overflow-y-auto pr-1">
+                {allElements.map((el) => {
+                  const active = selectedId === el.id;
+                  return (
+                    <button
+                      key={el.id}
+                      type="button"
+                      onClick={() => setSelectedId(el.id)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-all ${
+                        active
+                          ? 'bg-[#0F3D3E] font-semibold text-white shadow-xs'
+                          : 'text-slate-700 hover:bg-slate-100/80'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <Box className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                        <span className="truncate">{el.name}</span>
+                      </span>
+                      <span
+                        className={`shrink-0 font-mono text-[10px] ${
+                          active ? 'text-white/80' : 'text-slate-400'
+                        }`}
+                      >
+                        {formatWeightKg(computeElementMassKg(el))}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        )}
+
+        {/* TAB 3: ENGENHARIA (CLEAN ACTION CARDS) */}
+        {tab === 'engineering' && (
+          <div className="space-y-3">
+            {/* Structural Safety Card */}
+            <button
+              type="button"
+              onClick={() => setRenderMode('stress')}
+              className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left transition-all hover:border-emerald-400 hover:shadow-xs"
+            >
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                  Análise Estrutural (Heatmap)
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-emerald-800">
+                  FS Mín {stress.minSafetyFactor}× · Flecha {stress.maxDeflectionMm} mm
+                </p>
+              </div>
+              <span className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-bold text-emerald-700 shadow-2xs">
+                Ver 3D
+              </span>
+            </button>
+
+            {/* 1D Bar Cut Optimizer Card */}
+            <button
+              type="button"
+              onClick={onOpenCutOptimizer}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+            >
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <Scissors className="h-4 w-4 text-[#0F3D3E]" />
+                  Otimizador de Barras 1D (6m)
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-slate-500">
+                  {cut1D.totalBarsRequired} barras · {cut1D.globalEfficiencyPct}% aproveitamento
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[#0F3D3E]">Abrir →</span>
+            </button>
+
+            {/* 2D Sheet Nesting Card */}
+            <button
+              type="button"
+              onClick={onOpenSheetNesting}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+            >
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <Grid2x2 className="h-4 w-4 text-[#0F3D3E]" />
+                  Otimizador de Chapas 2D
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-slate-500">
+                  {nest2D.totalSheetsRequired} chapas · {nest2D.totalParts} painéis planos
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[#0F3D3E]">Abrir →</span>
+            </button>
+
+            {/* A4 Technical Blueprint Card */}
+            <button
+              type="button"
+              onClick={onOpenBlueprint}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-[#0F3D3E] hover:shadow-xs"
+            >
+              <div>
+                <p className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                  <FileText className="h-4 w-4 text-[#0F3D3E]" />
+                  Prancha Técnica A4 (PDF)
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Elevação ortográfica cotada + carimbo ABNT
+                </p>
+              </div>
+              <span className="text-xs font-semibold text-[#0F3D3E]">Gerar →</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Ultra-Clean Sticky Footer (Figma ForgeFlow) */}
+      <div className="border-t border-slate-200/90 bg-white px-5 py-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-medium text-slate-500">Estimativa Total</p>
+            <p className="font-mono text-xl font-extrabold tracking-tight text-slate-900">
+              {formatCurrencyBRL(summary.totalEstimateBRL)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenForgeQuote}
+            className="rounded-xl bg-[#0F3D3E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#0B2F30] active:scale-[0.98]"
+          >
+            Gerar Orçamento
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+};

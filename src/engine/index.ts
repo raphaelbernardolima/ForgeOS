@@ -1,0 +1,120 @@
+/**
+ * ForgeOS — Universal CAD & Engineering Engine Public API
+ * Pure geometry kernels, universal PBR materials, real metal profiles,
+ * multi-domain parametric assemblies, 1D stock cut optimizer,
+ * Forge Copilot Text-to-3D parser, and CAD exporters.
+ */
+
+export {
+  seedParaGenes,
+  gerarPecaSVG,
+  calcularMetricas,
+  CORES_PINTURA,
+} from './parametric/svgGenerator';
+
+export {
+  CAD_MATERIALS,
+  CAD_MATERIAL_LIST,
+  MATERIAL_CATEGORIES,
+  type MaterialSpec,
+  type MaterialCategory,
+} from './cad3d/materials';
+
+export {
+  METAL_PROFILES,
+  METAL_PROFILE_LIST,
+  computeProfileSectionAreaMm2,
+  getProfile2DPolygonMm,
+  type MetalProfileType,
+  type MetalProfileSpec,
+} from './cad3d/profiles';
+
+export {
+  SHOWROOM_TEMPLATES,
+  type AssemblyCategory,
+  type ShowroomTemplateSpec,
+} from './cad3d/assemblies';
+
+export {
+  DEFAULT_MODEL_CONFIG,
+  buildParametricScene,
+  computeElementMassKg,
+  computeEngineeringSummary3D,
+  type CadElement3D,
+  type CadShapeType,
+  type CadTemplateId,
+  type SceneLayerId,
+  type ParametricModelConfig,
+  type EngineeringSummary3D,
+} from './cad3d/parametricBuilder';
+
+export {
+  NAMED_COLORS_PT,
+  SURFACE_FINISHES,
+  SURFACE_FINISH_LIST,
+  normalizeColorQuery,
+  resolveColorInput,
+  searchNamedColors,
+  type SurfaceFinish,
+  type SurfaceFinishSpec,
+  type NamedColor,
+} from './cad3d/colorResolver';
+
+export {
+  exportElementsToStl,
+  exportElementsToDxf,
+  exportCutListCsv,
+  computeMeasure3D,
+} from './cad3d/exporters';
+
+export {
+  optimizeCutPlan,
+  type CutPiece,
+  type StockBarPlan,
+  type ProfileCutGroup,
+  type CutOptimizationReport,
+  type CutOptimizerOptions,
+} from './engineering/cutOptimizer';
+
+export {
+  parseCopilotPrompt,
+  type CopilotAction,
+} from './copilot/copilotParser';
+
+export {
+  MECHANICAL_PROPERTIES,
+  computeMomentOfInertiaMm4,
+  analyzeStructure,
+  type StructuralStatus,
+  type MechanicalProperties,
+  type ElementStressResult,
+  type StructuralReport,
+} from './engineering/structuralAnalysis';
+
+export {
+  optimizeSheetNesting2D,
+  type SheetPlacement2D,
+  type SheetPlan2D,
+  type SheetMaterialGroup,
+  type SheetNestingReport,
+} from './engineering/sheetNesting2D';
+
+export { exportObject3DToGlb } from './cad3d/glbExporter';
+
+export {
+  ARCHITECTURAL_CATALOG,
+  createCatalogElement,
+  type CatalogItemCategory,
+  type CatalogPresetId,
+  type CatalogItemSpec,
+} from './cad3d/architecturalCatalog';
+
+export {
+  getProceduralPbrTextures,
+  type ProceduralPbrSet,
+} from './cad3d/proceduralTextures';
+
+export {
+  elementsIntersect3D,
+  cutOpeningInWall,
+} from './cad3d/csgCutout';

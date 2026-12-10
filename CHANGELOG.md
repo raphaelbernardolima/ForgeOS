@@ -1,0 +1,53 @@
+# Changelog
+
+Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Planned
+- Migração visual completa para o Design System **ForgeFlow** (Figma — paleta architectural light + Deep Forge Teal `#0F3D3E`).
+- Viewport 3D interativa estilo SketchUp (Three.js / React Three Fiber) com câmera orbital, snapping em milímetros e extrusão de perfis.
+- Persistência em IndexedDB + exportação/importação de arquivos de projeto `.forge`.
+
+---
+
+## [1.0.0] - 2026-12-09
+
+### Added
+- **Estúdio CAD 3D Universal (Three.js + R3F + Drei + Zustand)**:
+  - **12 Materiais PBR Universais**: Metais (Aço Carbono, Alumínio, Aço Corten, Latão), Arquitetura (Concreto, Alvenaria, Tijolo, Mármore) e Madeira & Vidro (Carvalho, MDF Grafite, Vidro Temperado transparente, Vidro Fumê).
+  - **8 Geradores Paramétricos Multi-Domínio + Showroom**: Pergolado Bioclimático, Escada Espinha de Peixe (Fórmula de Blondel), Ambiente/Sala Arquitetônica, Mezanino Industrial (Viga I), Estante Industrial, Portão G-750 Vanguard, Guarda-Corpo NBR 14718 e Canvas Livre 3D.
+  - **Modelagem Direta Estilo SketchUp**: Perfis metálicos extrudados reais (`Metalon`, `Cantoneira L`, `Perfil U`, `Viga I`, `Tubo Redondo`), Desenhar Perfil no 3D (`L`), **VCB (Value Control Box)** numérico, Gizmo 3D (`M/P/Q`), Trena 3D (`T`), Array Linear, Espelho X, Outliner interativo e Undo/Redo (`Ctrl+Z` / `Ctrl+Y`).
+  - **Forge Copilot Text-to-3D (`Ctrl+K`)**: motor determinístico offline para construir estruturas 3D por linguagem natural.
+  - **Engenharia em Tempo Real**: Análise Estrutural Euler-Bernoulli com **Heatmap de Tensão/Flecha (NBR 8800)**, **Otimizador de Corte 1D (barras 6m)**, **Otimizador 2D de Chapas (MDF/Vidro/Aço)** e **Prancha Técnica A4**.
+  - **Cinema & Apresentação**: Vista Explodida (`0% → 100%`), Estudo Solar físico (`6h–18h`), Corte Arquitetônico 3D (`Section Plane`), Modo Cinema 360° e **Orçamento Detalhado ForgeFlow (Figma)**.
+  - **Persistência & Exportação**: Hub Multi-Projetos (IndexedDB com thumbnails 3D) e exportadores `.GLB` (AR/Blender), `.STL`, `.DXF` (AutoCAD), `.CSV`, `.PNG` e `.forge`.
+  - **Suíte QA**: 12 arquivos de teste, **60 testes unitários** passando no Vitest.
+
+### Changed
+- **Redesign Completo de UX/UI (ForgeFlow × Shapr3D × Figma)**: header minimalista com barra Copilot central e popover de Exportação, dock lateral flutuante glassmórfica com tooltips de atalhos, barra inferior flutuante de Câmera/Render/Ambiente com sliders contextuais e Inspector em 3 abas (`Design`, `Peças`, `Engenharia`).
+
+---
+
+## [0.2.0] - 2026-12-09
+
+### Added
+- **Governança de Engenharia**: GitHub Actions CI (`.github/workflows/ci.yml`), `CODEOWNERS`, templates de Issue (`bug_report.yml`, `feature_request.yml`, `config.yml`), `PULL_REQUEST_TEMPLATE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `LICENSE` (MIT) e `.editorconfig`.
+- **Documentação Técnica**: `README.md` completo, `docs/ARCHITECTURE.md` e `docs/ROADMAP.md`.
+- **Testes Unitários (Vitest)**: suíte inicial de testes para a engine paramétrica (`seedParaGenes`, `calcularMetricas`, `gerarSvgPeca`) e utilitários do core.
+- **Core Layer**: tokens semânticos alinhados ao Figma (`src/core/theme/tokens.ts`), formatadores de engenharia (`src/core/utils/formatters.ts`), tratamento humano de erros (`src/core/utils/friendlyErrors.ts`) e repositório de persistência desacoplado (`src/data/repositories/localStorageRepository.ts`).
+
+### Changed
+- **Arquitetura Modular**: reorganização completa de `src/` em `app/`, `core/`, `engine/`, `data/`, `modules/` (`studio`, `erp`, `marketing`) e `styles/`.
+- **TypeScript Strict**: ativação de `strict: true` e path alias `@/* -> ./src/*` no `tsconfig.json` e `vite.config.ts`.
+- **Tipagem Limpa**: separação entre tipos CAD (`src/core/types/cad.ts`) e ERP (`src/core/types/erp.ts`), padronizando `OrcamentoItem` em ASCII puro.
+
+### Removed
+- Dependências não utilizadas e artefatos de template do AI Studio (`metadata.json`, `express`, `@google/genai`, `dotenv`, `tsx`, `esbuild`, `autoprefixer`).
+
+---
+
+## [0.1.0] - 2026-12-09
+
+### Added
+- Protótipo inicial do simulador paramétrico SVG e módulos operacionais de serralheria com visualização de impressão A4 e modo simplificado.

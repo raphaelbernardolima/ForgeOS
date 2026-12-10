@@ -9,6 +9,7 @@ import {
   Maximize2,
   MousePointer2,
   Move,
+  Pencil,
   Redo2,
   RotateCcw,
   RotateCw,
@@ -17,10 +18,18 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react';
-import { exportCutListCsv, exportElementsToStl } from '@/engine';
+import {
+  METAL_PROFILE_LIST,
+  exportCutListCsv,
+  exportElementsToDxf,
+  exportElementsToStl,
+  type MetalProfileType,
+} from '@/engine';
 import { useStudioStore, type CameraPreset } from '@/core/store/useStudioStore';
 import { Viewport3D } from './Viewport3D';
 import { StudioInspector } from './StudioInspector';
+import { CutOptimizerModal } from './CutOptimizerModal';
+import { TechnicalBlueprintModal } from './TechnicalBlueprintModal';
 
 const CAMERA_BUTTONS: { id: CameraPreset; label: string }[] = [
   { id: 'iso', label: 'Iso' },
@@ -43,6 +52,8 @@ export const CadStudioWorkspace: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [cutOptimizerOpen, setCutOptimizerOpen] = useState(false);
+  const [blueprintOpen, setBlueprintOpen] = useState(false);
 
   const {
     config,
@@ -50,6 +61,7 @@ export const CadStudioWorkspace: React.FC = () => {
     customElements,
     hiddenLayers,
     activeTool,
+    activeProfileType,
     cameraPreset,
     snapMm,
     showDimensions,
@@ -58,6 +70,7 @@ export const CadStudioWorkspace: React.FC = () => {
     past,
     future,
     setTool,
+    setActiveProfileType,
     setCameraPreset,
     setSnapMm,
     toggleDimensions,
@@ -108,6 +121,7 @@ export const CadStudioWorkspace: React.FC = () => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (key === 'v') setTool('select');
+      else if (key === 'l') setTool('draw');
       else if (key === 'm') setTool('move');
       else if (key === 'p' || key === 's') setTool('extrude');
       else if (key === 'q') setTool('rotate');
@@ -149,6 +163,16 @@ export const CadStudioWorkspace: React.FC = () => {
       'model/stl',
     );
     flashBanner('Malha 3D exportada (.stl em mm)');
+  };
+
+  const handleExportDxf = () => {
+    const dxf = exportElementsToDxf(getVisibleElements());
+    triggerDownload(
+      dxf,
+      `forgeos-${config.modelCode.toLowerCase().replace(/\s+/g, '-')}.dxf`,
+      'application/dxf',
+    );
+    flashBanner('Desenho AutoCAD exportado (.dxf em mm)');
   };
 
   const handleExportCsv = () => {
@@ -244,6 +268,22 @@ export const CadStudioWorkspace: React.FC = () => {
             ))}
           </div>
 
+          {/* Active Structural Profile Selector */}
+          <label className="hidden items-center gap-1.5 font-mono text-[11px] text-slate-600 xl:flex">
+            <span>Perfil:</span>
+            <select
+              value={activeProfileType}
+              onChange={(e) => setActiveProfileType(e.target.value as MetalProfileType)}
+              className="border border-slate-200 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-[#0F3D3E] outline-none focus:border-[#0F3D3E]"
+            >
+              {METAL_PROFILE_LIST.filter((p) => p.id !== 'solid-box').map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.shortLabel}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {/* Snap Selector */}
           <label className="hidden items-center gap-1.5 font-mono text-[11px] text-slate-600 xl:flex">
             <span>Snap:</span>
@@ -336,6 +376,19 @@ export const CadStudioWorkspace: React.FC = () => {
               }`}
             >
               <MousePointer2 className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTool('draw')}
+              title="Desenhar Perfil no 3D — SketchUp Line (L)"
+              className={`flex h-9 w-9 items-center justify-center border transition-colors ${
+                activeTool === 'draw'
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-transparent text-slate-600 hover:border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Pencil className="h-4 w-4" />
             </button>
 
             <button
@@ -481,10 +534,28 @@ export const CadStudioWorkspace: React.FC = () => {
         {/* Right ForgeFlow Inspector */}
         <StudioInspector
           onExportStl={handleExportStl}
+          onExportDxf={handleExportDxf}
           onExportCsv={handleExportCsv}
+          onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
+          onOpenBlueprint={() => setBlueprintOpen(true)}
           onOpenErpQuote={() => setSurfaceMode('erp')}
         />
       </div>
+
+      {/* Engineering Modals: 1D 6m Cut Optimizer & A4 Technical Blueprint */}
+      <CutOptimizerModal
+        isOpen={cutOptimizerOpen}
+        onClose={() => setCutOptimizerOpen(false)}
+        elements={getVisibleElements()}
+        modelCode={config.modelCode}
+      />
+
+      <TechnicalBlueprintModal
+        isOpen={blueprintOpen}
+        onClose={() => setBlueprintOpen(false)}
+        config={config}
+        elements={getVisibleElements()}
+      />
     </div>
   );
 };

@@ -4,6 +4,7 @@ import {
   buildParametricScene,
   computeMeasure3D,
   exportCutListCsv,
+  exportElementsToDxf,
   exportElementsToStl,
 } from '@/engine';
 
@@ -48,5 +49,15 @@ describe('ForgeOS CAD Exporters & Tape Measure', () => {
     expect(result.dxMm).toBe(300);
     expect(result.dyMm).toBe(400);
     expect(result.dzMm).toBe(0);
+  });
+
+  it('exports valid AutoCAD R12 ASCII DXF with millimeter units and LINE entities', () => {
+    const elements = buildParametricScene(DEFAULT_MODEL_CONFIG);
+    const dxf = exportElementsToDxf(elements);
+
+    expect(dxf).toContain('$INSUNITS');
+    expect(dxf).toContain('ENTITIES');
+    expect(dxf).toContain('\nLINE\n');
+    expect(dxf.trim().endsWith('EOF')).toBe(true);
   });
 });

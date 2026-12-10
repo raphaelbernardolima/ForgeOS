@@ -81,4 +81,24 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().customElements.length).toBe(2);
     expect(useStudioStore.getState().customElements[1].name).toContain('(Cópia)');
   });
+
+  it('supports SketchUp Draw Beam, Array Linear, Mirror X, and Profile Switching', () => {
+    useStudioStore.getState().setActiveProfileType('i-beam');
+    useStudioStore.getState().addDrawnBeam([0, 40, 0], [2000, 40, 0]);
+
+    const drawn = useStudioStore.getState().customElements[0];
+    expect(drawn).toBeDefined();
+    expect(drawn.profileType).toBe('i-beam');
+    expect(drawn.sizeMm[0]).toBe(2000);
+
+    useStudioStore.getState().setElementProfile(drawn.id, 'angle-l');
+    expect(useStudioStore.getState().customElements[0].profileType).toBe('angle-l');
+
+    useStudioStore.getState().arraySelectedElement(3, 0, 200);
+    expect(useStudioStore.getState().customElements.length).toBe(4);
+
+    useStudioStore.getState().mirrorSelectedElement('x');
+    expect(useStudioStore.getState().customElements.length).toBe(5);
+    expect(useStudioStore.getState().customElements[4].name).toContain('Espelho X');
+  });
 });

@@ -8,16 +8,19 @@
 import { create } from 'zustand';
 import {
   DEFAULT_MODEL_CONFIG,
+  METAL_PROFILES,
   buildParametricScene,
   type CadElement3D,
   type CadTemplateId,
+  type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
 } from '@/engine';
 import type { BaseMaterial } from '@/core/types';
 import { localStorageRepository } from '@/data/repositories/localStorageRepository';
 
-export type StudioTool = 'select' | 'move' | 'extrude' | 'rotate' | 'measure';
+export type StudioTool = 'select' | 'draw' | 'move' | 'extrude' | 'rotate' | 'measure';
+export type RenderMode = 'pbr' | 'clay' | 'xray' | 'wireframe';
 export type CameraPreset = 'iso' | 'front' | 'top' | 'right';
 export type AppSurfaceMode = 'studio' | 'erp';
 
@@ -39,6 +42,8 @@ export interface StudioState {
 
   // Interactive CAD tools & viewport state
   activeTool: StudioTool;
+  activeProfileType: MetalProfileType;
+  renderMode: RenderMode;
   cameraPreset: CameraPreset;
   cameraRevision: number;
   selectedId: string | null;
@@ -47,8 +52,9 @@ export interface StudioState {
   showGrid: boolean;
   wireframeMode: boolean;
 
-  // 3D Tape Measure points (millimeters)
+  // 3D Tape Measure points & Draw Beam start point (millimeters)
   measurePoints: [number, number, number][];
+  drawStartPointMm: [number, number, number] | null;
 
   // Undo / Redo history
   past: StudioSnapshot[];
@@ -56,6 +62,8 @@ export interface StudioState {
 
   // Tool & Viewport Actions
   setTool: (tool: StudioTool) => void;
+  setActiveProfileType: (profile: MetalProfileType) => void;
+  setRenderMode: (mode: RenderMode) => void;
   setCameraPreset: (preset: CameraPreset) => void;
   setSelectedId: (id: string | null) => void;
   setSnapMm: (mm: number) => void;
@@ -65,6 +73,7 @@ export interface StudioState {
   toggleLayerVisibility: (layer: SceneLayerId) => void;
   addMeasurePoint: (pointMm: [number, number, number]) => void;
   clearMeasure: () => void;
+  setDrawStartPoint: (pt: [number, number, number] | null) => void;
 
   // Parametric mutations (recorded in history)
   updateConfig: (patch: Partial<ParametricModelConfig>) => void;
@@ -72,8 +81,11 @@ export interface StudioState {
   setMaterial: (material: BaseMaterial) => void;
 
   // SketchUp-style freeform modeling actions
-  addFreeformElement: (kind: 'beam' | 'box') => void;
+  addFreeformElement: (kind: 'beam' | 'box', profileOverride?: MetalProfileType) => void;
+  addDrawnBeam: (startMm: [number, number, number], endMm: [number, number, number]) => void;
   duplicateSelectedElement: () => void;
+  arraySelectedElement: (count: number, axis: 0 | 1 | 2, spacingMm: number) => void;
+  mirrorSelectedElement: (axis: 'x' | 'z') => void;
   transformElement: (
     id: string,
     patch: {
@@ -83,6 +95,7 @@ export interface StudioState {
     },
   ) => void;
   setElementMaterial: (id: string, material: BaseMaterial) => void;
+  setElementProfile: (id: string, profileType: MetalProfileType) => void;
   toggleElementLock: (id: string) => void;
   nudgeSelectedElement: (axis: 0 | 1 | 2, deltaMm: number) => void;
   extrudeSelectedElement: (axis: 0 | 1 | 2, deltaMm: number) => void;
@@ -157,6 +170,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     activeTool: 'select',
+    activeProfileType: 'metalon-square',
+    renderMode: 'pbr',
     cameraPreset: 'iso',
     cameraRevision: 0,
     selectedId: null,
@@ -166,6 +181,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     wireframeMode: false,
 
     measurePoints: [],
+    drawStartPointMm: null,
 
     past: [],
     future: [],
@@ -174,14 +190,22 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set((s) => ({
         activeTool,
         measurePoints: activeTool === 'measure' ? s.measurePoints : [],
+        drawStartPointMm: activeTool === 'draw' ? s.drawStartPointMm : null,
       })),
+    setActiveProfileType: (activeProfileType) => set({ activeProfileType }),
+    setRenderMode: (renderMode) =>
+      set({ renderMode, wireframeMode: renderMode === 'wireframe' }),
     setCameraPreset: (cameraPreset) =>
       set((s) => ({ cameraPreset, cameraRevision: s.cameraRevision + 1 })),
     setSelectedId: (selectedId) => set({ selectedId }),
     setSnapMm: (snapMm) => set({ snapMm }),
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
-    toggleWireframe: () => set((s) => ({ wireframeMode: !s.wireframeMode })),
+    toggleWireframe: () =>
+      set((s) => {
+        const nextWf = !s.wireframeMode;
+        return { wireframeMode: nextWf, renderMode: nextWf ? 'wireframe' : 'pbr' };
+      }),
     toggleLayerVisibility: (layer) =>
       set((s) => ({
         hiddenLayers: { ...s.hiddenLayers, [layer]: !s.hiddenLayers[layer] },
@@ -201,6 +225,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }),
 
     clearMeasure: () => set({ measurePoints: [] }),
+    setDrawStartPoint: (drawStartPointMm) => set({ drawStartPointMm }),
 
     updateConfig: (patch) => {
       const history = pushHistory();
@@ -231,25 +256,28 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     setMaterial: (material) => get().updateConfig({ material }),
 
-    addFreeformElement: (kind) => {
+    addFreeformElement: (kind, profileOverride) => {
       const history = pushHistory();
-      const { customElements, config, snapMm } = get();
+      const { customElements, config, snapMm, activeProfileType } = get();
       const idx = customElements.length + 1;
       const offsetX = snapValue((idx % 5) * 180 - 360, snapMm);
       const offsetZ = snapValue(420 + Math.floor((idx - 1) / 5) * 220, snapMm);
+      const profile = profileOverride ?? activeProfileType;
+      const spec = METAL_PROFILES[profile];
 
       const newEl: CadElement3D =
         kind === 'beam'
           ? {
               id: `custom-beam-${Date.now()}-${idx}`,
-              name: `Perfil Metalon #${idx}`,
+              name: `${spec.shortLabel} #${idx}`,
               layer: 'custom',
               positionMm: [offsetX, 1000, offsetZ],
-              sizeMm: [80, 2000, 80],
+              sizeMm: [spec.defaultSectionMm[0], 2000, spec.defaultSectionMm[1]],
               rotationRad: [0, 0, 0],
               material: config.material,
-              hollowProfile: true,
-              wallThicknessMm: config.profileThicknessMm,
+              profileType: profile,
+              hollowProfile: profile !== 'solid-box',
+              wallThicknessMm: spec.defaultWallMm,
               visible: true,
               locked: false,
               isParametric: false,
@@ -262,7 +290,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
               sizeMm: [600, 600, 600],
               rotationRad: [0, 0, 0],
               material: config.material,
-              hollowProfile: true,
+              profileType: 'solid-box',
+              hollowProfile: false,
               wallThicknessMm: config.profileThicknessMm,
               visible: true,
               locked: false,
@@ -276,6 +305,51 @@ export const useStudioStore = create<StudioState>((set, get) => {
         customElements: nextCustom,
         selectedId: newEl.id,
         activeTool: 'move',
+      });
+    },
+
+    addDrawnBeam: (startMm, endMm) => {
+      const dx = endMm[0] - startMm[0];
+      const dy = endMm[1] - startMm[1];
+      const dz = endMm[2] - startMm[2];
+      const lengthMm = Math.hypot(dx, dy, dz);
+      if (lengthMm < 40) return;
+
+      const history = pushHistory();
+      const { customElements, config, activeProfileType } = get();
+      const spec = METAL_PROFILES[activeProfileType];
+      const idx = customElements.length + 1;
+
+      const midX = (startMm[0] + endMm[0]) / 2;
+      const midY = Math.max(spec.defaultSectionMm[1] / 2, (startMm[1] + endMm[1]) / 2);
+      const midZ = (startMm[2] + endMm[2]) / 2;
+
+      // Orient along XZ horizontal plane (yaw around Y)
+      const yaw = Math.atan2(-dz, dx);
+
+      const newBeam: CadElement3D = {
+        id: `custom-drawn-${Date.now()}-${idx}`,
+        name: `${spec.shortLabel} (${Math.round(lengthMm)}mm)`,
+        layer: 'custom',
+        positionMm: [Math.round(midX), Math.round(midY), Math.round(midZ)],
+        sizeMm: [Math.round(lengthMm), spec.defaultSectionMm[0], spec.defaultSectionMm[1]],
+        rotationRad: [0, yaw, 0],
+        material: config.material,
+        profileType: activeProfileType,
+        hollowProfile: activeProfileType !== 'solid-box',
+        wallThicknessMm: spec.defaultWallMm,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+
+      const nextCustom = [...customElements, newBeam];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newBeam.id,
+        drawStartPointMm: null,
       });
     },
 
@@ -312,6 +386,88 @@ export const useStudioStore = create<StudioState>((set, get) => {
         customElements: nextCustom,
         selectedId: clone.id,
         activeTool: 'move',
+      });
+    },
+
+    arraySelectedElement: (count, axis, spacingMm) => {
+      const clampedCount = Math.max(1, Math.min(20, Math.floor(count)));
+      const { selectedId, customElements, parametricElements, config } = get();
+      if (!selectedId) return;
+      const source =
+        customElements.find((e) => e.id === selectedId) ??
+        parametricElements.find((e) => e.id === selectedId);
+      if (!source) return;
+
+      const history = pushHistory();
+      const clones: CadElement3D[] = [];
+      const baseTime = Date.now();
+
+      for (let i = 1; i <= clampedCount; i++) {
+        const nextPos: [number, number, number] = [...source.positionMm];
+        nextPos[axis] += spacingMm * i;
+        if (axis === 1) {
+          nextPos[1] = Math.max(source.sizeMm[1] / 2, nextPos[1]);
+        }
+        clones.push({
+          ...source,
+          id: `custom-arr-${baseTime}-${i}`,
+          name: `${source.name} [Array #${i}]`,
+          layer: 'custom',
+          isParametric: false,
+          locked: false,
+          positionMm: nextPos,
+          sizeMm: [...source.sizeMm],
+          rotationRad: [...source.rotationRad],
+        });
+      }
+
+      const nextCustom = [...customElements, ...clones];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: clones[clones.length - 1]?.id ?? selectedId,
+      });
+    },
+
+    mirrorSelectedElement: (axis) => {
+      const { selectedId, customElements, parametricElements, config } = get();
+      if (!selectedId) return;
+      const source =
+        customElements.find((e) => e.id === selectedId) ??
+        parametricElements.find((e) => e.id === selectedId);
+      if (!source) return;
+
+      const history = pushHistory();
+      const nextPos: [number, number, number] = [...source.positionMm];
+      const nextRot: [number, number, number] = [...source.rotationRad];
+
+      if (axis === 'x') {
+        nextPos[0] = -nextPos[0];
+        nextRot[2] = -nextRot[2];
+      } else {
+        nextPos[2] = -nextPos[2];
+        nextRot[0] = -nextRot[0];
+      }
+
+      const mirrored: CadElement3D = {
+        ...source,
+        id: `custom-mirror-${Date.now()}`,
+        name: `${source.name} (Espelho ${axis.toUpperCase()})`,
+        layer: 'custom',
+        isParametric: false,
+        locked: false,
+        positionMm: nextPos,
+        sizeMm: [...source.sizeMm],
+        rotationRad: nextRot,
+      };
+
+      const nextCustom = [...customElements, mirrored];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: mirrored.id,
       });
     },
 
@@ -363,6 +519,25 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const history = pushHistory();
       const nextCustom = customElements.map((el, i) =>
         i === idx ? { ...el, material } : el,
+      );
+      persistSnapshot({ config, customElements: nextCustom });
+      set({ ...history, customElements: nextCustom });
+    },
+
+    setElementProfile: (id, profileType) => {
+      const { customElements, config } = get();
+      const idx = customElements.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+
+      const history = pushHistory();
+      const nextCustom = customElements.map((el, i) =>
+        i === idx
+          ? {
+              ...el,
+              profileType,
+              hollowProfile: profileType !== 'solid-box',
+            }
+          : el,
       );
       persistSnapshot({ config, customElements: nextCustom });
       set({ ...history, customElements: nextCustom });

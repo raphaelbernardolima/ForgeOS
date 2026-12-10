@@ -6,6 +6,7 @@
 
 import type { BaseMaterial } from '@/core/types';
 import { CAD_MATERIALS } from './materials';
+import { computeProfileSectionAreaMm2, type MetalProfileType } from './profiles';
 
 export type CadTemplateId = 'g750-vanguard' | 'industrial-frame' | 'guardrail-nbr' | 'blank-canvas';
 
@@ -22,6 +23,8 @@ export interface CadElement3D {
   /** Euler rotation in radians [rx, ry, rz] */
   rotationRad: [number, number, number];
   material: BaseMaterial;
+  /** Real structural profile cross-section */
+  profileType?: MetalProfileType;
   /** True for hollow structural metal tubes; false for solid slabs/motors */
   hollowProfile: boolean;
   /** Wall thickness in mm (used for hollow profile mass calculation) */
@@ -72,8 +75,7 @@ export function computeElementMassKg(el: CadElement3D): number {
   const spec = CAD_MATERIALS[el.material];
   const [w, h, d] = el.sizeMm.map((v) => Math.max(1, v));
 
-  if (!el.hollowProfile) {
-    // Solid block (e.g., motor housing or plate) — assume 35% fill factor for mechanical assemblies
+  if (!el.hollowProfile || el.profileType === 'solid-box') {
     const volM3 = (w / 1000) * (h / 1000) * (d / 1000) * 0.35;
     return volM3 * spec.densityKgPerM3;
   }
@@ -81,11 +83,8 @@ export function computeElementMassKg(el: CadElement3D): number {
   // Determine longitudinal axis (longest dimension) and cross-section (other two)
   const dims = [w, h, d].sort((a, b) => a - b);
   const [secA, secB, length] = dims;
-  const t = Math.min(el.wallThicknessMm, secA / 2, secB / 2);
-
-  const outerAreaMm2 = secA * secB;
-  const innerAreaMm2 = Math.max(0, secA - 2 * t) * Math.max(0, secB - 2 * t);
-  const steelAreaMm2 = outerAreaMm2 - innerAreaMm2;
+  const profile: MetalProfileType = el.profileType ?? 'metalon-square';
+  const steelAreaMm2 = computeProfileSectionAreaMm2(profile, secA, secB, el.wallThicknessMm);
 
   const volumeM3 = (steelAreaMm2 * length) / 1e9;
   return volumeM3 * spec.densityKgPerM3;

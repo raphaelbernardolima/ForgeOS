@@ -184,3 +184,71 @@ export function computeMeasure3D(a: Vec3, b: Vec3): {
     dzMm: Math.round(dzMm),
   };
 }
+
+/**
+ * Exports visible 3D elements as standard AutoCAD R12 ASCII DXF (units: mm).
+ * Includes Front Elevation (XY) and Top Plan View (offset below) with layer separation.
+ */
+export function exportElementsToDxf(elements: CadElement3D[]): string {
+  const visible = elements.filter((el) => el.visible);
+  const out: string[] = [
+    '0',
+    'SECTION',
+    '2',
+    'HEADER',
+    '9',
+    '$INSUNITS',
+    '70',
+    '4', // Millimeters
+    '0',
+    'ENDSEC',
+    '0',
+    'SECTION',
+    '2',
+    'ENTITIES',
+  ];
+
+  const pushLine = (layer: string, x1: number, y1: number, x2: number, y2: number) => {
+    out.push(
+      '0',
+      'LINE',
+      '8',
+      layer.toUpperCase(),
+      '10',
+      x1.toFixed(2),
+      '20',
+      y1.toFixed(2),
+      '30',
+      '0.00',
+      '11',
+      x2.toFixed(2),
+      '21',
+      y2.toFixed(2),
+      '31',
+      '0.00',
+    );
+  };
+
+  const pushRect = (layer: string, cx: number, cy: number, w: number, h: number) => {
+    const x0 = cx - w / 2;
+    const x1 = cx + w / 2;
+    const y0 = cy - h / 2;
+    const y1 = cy + h / 2;
+    pushLine(layer, x0, y0, x1, y0);
+    pushLine(layer, x1, y0, x1, y1);
+    pushLine(layer, x1, y1, x0, y1);
+    pushLine(layer, x0, y1, x0, y0);
+  };
+
+  for (const el of visible) {
+    const [px, py, pz] = el.positionMm;
+    const [w, h, d] = el.sizeMm;
+    // Front Elevation (X, Y)
+    pushRect(el.layer, px, py, w, h);
+    // Top Plan View offset below origin (X, -1200 - Z)
+    pushRect(`${el.layer}_TOP`, px, -1200 - pz, w, d);
+  }
+
+  out.push('0', 'ENDSEC', '0', 'EOF');
+  return out.join('\n');
+}

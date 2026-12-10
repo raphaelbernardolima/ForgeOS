@@ -21,9 +21,11 @@ import {
 } from 'lucide-react';
 import {
   CAD_MATERIAL_LIST,
+  METAL_PROFILE_LIST,
   computeElementMassKg,
   computeEngineeringSummary3D,
   type CadTemplateId,
+  type MetalProfileType,
   type SceneLayerId,
 } from '@/engine';
 import { useStudioStore } from '@/core/store/useStudioStore';
@@ -46,16 +48,24 @@ const LAYER_LABELS: { id: SceneLayerId; label: string }[] = [
 
 interface StudioInspectorProps {
   onExportStl: () => void;
+  onExportDxf: () => void;
   onExportCsv: () => void;
+  onOpenCutOptimizer: () => void;
+  onOpenBlueprint: () => void;
   onOpenErpQuote: () => void;
 }
 
 export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onExportStl,
+  onExportDxf,
   onExportCsv,
+  onOpenCutOptimizer,
+  onOpenBlueprint,
   onOpenErpQuote,
 }) => {
   const [inspectorTab, setInspectorTab] = useState<'specs' | 'outliner'>('specs');
+  const [arrayCount, setArrayCount] = useState(4);
+  const [arraySpacingMm, setArraySpacingMm] = useState(150);
 
   const {
     config,
@@ -70,7 +80,10 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     setMaterial,
     toggleLayerVisibility,
     duplicateSelectedElement,
+    arraySelectedElement,
+    mirrorSelectedElement,
     setElementMaterial,
+    setElementProfile,
     toggleElementLock,
     nudgeSelectedElement,
     extrudeSelectedElement,
@@ -194,7 +207,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 {/* Per-Element Material Override */}
                 <div>
                   <span className="mb-1 block font-mono text-[10px] font-semibold uppercase text-slate-600">
-                    Material desta Peça
+                    Material & Perfil Estrutural
                   </span>
                   <div className="grid grid-cols-3 gap-1">
                     {CAD_MATERIAL_LIST.map((m) => (
@@ -211,6 +224,64 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                         {m.shortLabel}
                       </button>
                     ))}
+                  </div>
+                  <select
+                    value={selectedElement.profileType ?? 'metalon-square'}
+                    onChange={(e) =>
+                      setElementProfile(selectedElement.id, e.target.value as MetalProfileType)
+                    }
+                    className="mt-1.5 w-full border border-slate-300 bg-white px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 outline-none focus:border-[#0F3D3E]"
+                  >
+                    {METAL_PROFILE_LIST.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Array Linear & Mirror (SketchUp Pro power tools) */}
+                <div className="border-t border-[#0F3D3E]/15 pt-2">
+                  <span className="mb-1 block font-mono text-[10px] font-semibold uppercase text-slate-600">
+                    Array Linear & Espelho
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={arrayCount}
+                      onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
+                      title="Quantidade de cópias"
+                      className="w-12 border border-slate-300 bg-white px-1.5 py-1 font-mono text-[11px] font-semibold"
+                    />
+                    <span className="font-mono text-[10px] text-slate-500">×</span>
+                    <input
+                      type="number"
+                      min={20}
+                      step={10}
+                      value={arraySpacingMm}
+                      onChange={(e) =>
+                        setArraySpacingMm(Math.max(20, Number(e.target.value) || 100))
+                      }
+                      title="Passo em mm"
+                      className="w-16 border border-slate-300 bg-white px-1.5 py-1 font-mono text-[11px] font-semibold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
+                      className="flex-1 border border-[#0F3D3E] bg-[#0F3D3E] py-1 font-mono text-[10px] font-semibold text-white hover:bg-[#0B2F30]"
+                    >
+                      Array X
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => mirrorSelectedElement('x')}
+                      title="Espelhar no eixo X"
+                      className="border border-slate-300 bg-white px-2 py-1 font-mono text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+                    >
+                      Esp. X
+                    </button>
                   </div>
                 </div>
 
@@ -521,24 +592,48 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         )}
       </div>
 
-      {/* Sticky Footer (Exact Figma ForgeFlow + STL / Cut List CSV Exports) */}
+      {/* Sticky Footer (Exact Figma ForgeFlow + Cut Optimizer + A4 Blueprint + STL/DXF/CSV) */}
       <div className="border-t border-slate-200 bg-white px-5 py-3.5">
-        <div className="mb-2.5 flex items-center gap-1.5">
+        <div className="mb-2 grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenCutOptimizer}
+            className="flex items-center justify-center gap-1.5 border border-[#0F3D3E]/40 bg-[#E6F0F0] py-1.5 font-mono text-[11px] font-bold text-[#0F3D3E] transition-colors hover:bg-[#0F3D3E] hover:text-white"
+          >
+            Otimizar Corte 6m
+          </button>
+          <button
+            type="button"
+            onClick={onOpenBlueprint}
+            className="flex items-center justify-center gap-1.5 border border-slate-300 bg-slate-50 py-1.5 font-mono text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+          >
+            Prancha Técnica A4
+          </button>
+        </div>
+
+        <div className="mb-2.5 grid grid-cols-3 gap-1.5">
           <button
             type="button"
             onClick={onExportStl}
-            className="flex flex-1 items-center justify-center gap-1.5 border border-slate-300 bg-slate-50 py-1.5 font-mono text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+            className="flex items-center justify-center gap-1 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
-            <Box className="h-3.5 w-3.5" />
-            Exportar .STL (3D)
+            <Box className="h-3 w-3" />
+            .STL 3D
+          </button>
+          <button
+            type="button"
+            onClick={onExportDxf}
+            className="flex items-center justify-center gap-1 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+          >
+            .DXF CAD
           </button>
           <button
             type="button"
             onClick={onExportCsv}
-            className="flex flex-1 items-center justify-center gap-1.5 border border-slate-300 bg-slate-50 py-1.5 font-mono text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+            className="flex items-center justify-center gap-1 border border-slate-300 bg-white py-1 font-mono text-[10px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
           >
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            Lista de Corte .CSV
+            <FileSpreadsheet className="h-3 w-3" />
+            .CSV
           </button>
         </div>
 

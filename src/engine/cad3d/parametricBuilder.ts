@@ -7,8 +7,24 @@
 import type { BaseMaterial } from '@/core/types';
 import { CAD_MATERIALS } from './materials';
 import { computeProfileSectionAreaMm2, type MetalProfileType } from './profiles';
+import {
+  buildFurnitureShelfAssembly,
+  buildMezzanineAssembly,
+  buildPergolaAssembly,
+  buildRoomStudioAssembly,
+  buildStairSpineAssembly,
+} from './assemblies';
 
-export type CadTemplateId = 'g750-vanguard' | 'industrial-frame' | 'guardrail-nbr' | 'blank-canvas';
+export type CadTemplateId =
+  | 'pergola-arch'
+  | 'stair-spine'
+  | 'room-studio'
+  | 'mezzanine-steel'
+  | 'furniture-shelf'
+  | 'g750-vanguard'
+  | 'industrial-frame'
+  | 'guardrail-nbr'
+  | 'blank-canvas';
 
 export type SceneLayerId = 'frame' | 'slats' | 'bracing' | 'hardware' | 'custom';
 
@@ -56,11 +72,11 @@ export interface EngineeringSummary3D {
 }
 
 export const DEFAULT_MODEL_CONFIG: ParametricModelConfig = {
-  template: 'g750-vanguard',
-  modelCode: 'G-750 VANGUARD',
-  widthMm: 3500,
-  heightMm: 2100,
-  depthMm: 80,
+  template: 'pergola-arch',
+  modelCode: 'ARCH-PERGOLA',
+  widthMm: 4200,
+  heightMm: 2700,
+  depthMm: 3200,
   profileThicknessMm: 2.5,
   material: 'carbon-steel',
   slatSpacingMm: 95,
@@ -96,6 +112,21 @@ export function computeElementMassKg(el: CadElement3D): number {
 export function buildParametricScene(config: ParametricModelConfig): CadElement3D[] {
   if (config.template === 'blank-canvas') {
     return [];
+  }
+  if (config.template === 'pergola-arch') {
+    return buildPergolaAssembly(config);
+  }
+  if (config.template === 'stair-spine') {
+    return buildStairSpineAssembly(config);
+  }
+  if (config.template === 'room-studio') {
+    return buildRoomStudioAssembly(config);
+  }
+  if (config.template === 'mezzanine-steel') {
+    return buildMezzanineAssembly(config);
+  }
+  if (config.template === 'furniture-shelf') {
+    return buildFurnitureShelfAssembly(config);
   }
 
   const elements: CadElement3D[] = [];

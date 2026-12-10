@@ -21,10 +21,12 @@ import {
 } from 'lucide-react';
 import {
   CAD_MATERIAL_LIST,
+  MATERIAL_CATEGORIES,
   METAL_PROFILE_LIST,
   computeElementMassKg,
   computeEngineeringSummary3D,
   type CadTemplateId,
+  type MaterialCategory,
   type MetalProfileType,
   type SceneLayerId,
 } from '@/engine';
@@ -32,10 +34,12 @@ import { useStudioStore } from '@/core/store/useStudioStore';
 import { formatCurrencyBRL, formatLinearMeters, formatWeightKg } from '@/core/utils/formatters';
 
 const TEMPLATES: { id: CadTemplateId; label: string }[] = [
-  { id: 'g750-vanguard', label: 'G-750 Vanguard' },
-  { id: 'industrial-frame', label: 'Grade Industrial' },
-  { id: 'guardrail-nbr', label: 'Guarda-Corpo NBR' },
-  { id: 'blank-canvas', label: 'Canvas Livre' },
+  { id: 'pergola-arch', label: 'Pergolado 3D' },
+  { id: 'stair-spine', label: 'Escada Blondel' },
+  { id: 'room-studio', label: 'Sala / Ambiente' },
+  { id: 'mezzanine-steel', label: 'Mezanino Viga I' },
+  { id: 'furniture-shelf', label: 'Estante Industrial' },
+  { id: 'g750-vanguard', label: 'Portão G-750' },
 ];
 
 const LAYER_LABELS: { id: SceneLayerId; label: string }[] = [
@@ -64,6 +68,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   onOpenErpQuote,
 }) => {
   const [inspectorTab, setInspectorTab] = useState<'specs' | 'outliner'>('specs');
+  const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
   const [arrayCount, setArrayCount] = useState(4);
   const [arraySpacingMm, setArraySpacingMm] = useState(150);
 
@@ -210,18 +215,22 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     Material & Perfil Estrutural
                   </span>
                   <div className="grid grid-cols-3 gap-1">
-                    {CAD_MATERIAL_LIST.map((m) => (
+                    {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((m) => (
                       <button
                         key={m.id}
                         type="button"
                         onClick={() => setElementMaterial(selectedElement.id, m.id)}
-                        className={`border px-1.5 py-1 text-[10px] font-semibold transition-colors ${
+                        className={`flex items-center justify-center gap-1 border px-1.5 py-1 text-[10px] font-semibold transition-colors ${
                           selectedElement.material === m.id
                             ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
                             : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
                         }`}
                       >
-                        {m.shortLabel}
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-400/50"
+                          style={{ backgroundColor: m.colorHex }}
+                        />
+                        <span className="truncate">{m.shortLabel}</span>
                       </button>
                     ))}
                   </div>
@@ -444,22 +453,44 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 Material Specs
               </div>
 
-              <p className="mb-2 text-xs font-medium text-slate-600">Base Material</p>
-              <div className="grid grid-cols-3 gap-2">
-                {CAD_MATERIAL_LIST.map((mat) => {
+              <div className="mb-2 flex items-center justify-between">
+                <p className="text-xs font-medium text-slate-600">Base Material (PBR)</p>
+                <div className="flex gap-1">
+                  {MATERIAL_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setMatCategory(cat.id)}
+                      className={`px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase transition-colors ${
+                        matCategory === cat.id
+                          ? 'bg-[#0F3D3E] text-white'
+                          : 'bg-slate-100 text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((mat) => {
                   const active = config.material === mat.id;
                   return (
                     <button
                       key={mat.id}
                       type="button"
                       onClick={() => setMaterial(mat.id)}
-                      className={`border px-2 py-2 text-center text-xs font-semibold transition-colors ${
+                      className={`flex items-center gap-2 border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
                         active
                           ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
                           : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50'
                       }`}
                     >
-                      {mat.shortLabel}
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full border border-slate-400/50"
+                        style={{ backgroundColor: mat.colorHex }}
+                      />
+                      <span className="truncate">{mat.shortLabel}</span>
                     </button>
                   );
                 })}

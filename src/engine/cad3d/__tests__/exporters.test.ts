@@ -40,7 +40,7 @@ describe('ForgeOS CAD Exporters & Tape Measure', () => {
 
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     expect(csv).toContain('Peca;Camada;Material;Largura (mm);Altura (mm);Profundidade (mm)');
-    expect(csv).toContain('Longarina Inferior');
+    expect(csv).toContain('Pilar Frontal Esq.');
   });
 
   it('computes exact 3D Euclidean distance and axis deltas in millimeters', () => {

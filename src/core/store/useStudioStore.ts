@@ -9,7 +9,9 @@ import { create } from 'zustand';
 import {
   DEFAULT_MODEL_CONFIG,
   METAL_PROFILES,
+  SHOWROOM_TEMPLATES,
   buildParametricScene,
+  parseCopilotPrompt,
   type CadElement3D,
   type CadTemplateId,
   type MetalProfileType,
@@ -56,6 +58,12 @@ export interface StudioState {
   measurePoints: [number, number, number][];
   drawStartPointMm: [number, number, number] | null;
 
+  // Real-Time Architectural Sun Study & Live 3D Section Cut
+  sunStudyEnabled: boolean;
+  sunHour: number; // 6 to 18
+  sectionCutEnabled: boolean;
+  sectionCutHeightMm: number;
+
   // Undo / Redo history
   past: StudioSnapshot[];
   future: StudioSnapshot[];
@@ -74,6 +82,11 @@ export interface StudioState {
   addMeasurePoint: (pointMm: [number, number, number]) => void;
   clearMeasure: () => void;
   setDrawStartPoint: (pt: [number, number, number] | null) => void;
+  toggleSunStudy: () => void;
+  setSunHour: (hour: number) => void;
+  toggleSectionCut: () => void;
+  setSectionCutHeightMm: (mm: number) => void;
+  runCopilotPrompt: (prompt: string) => string;
 
   // Parametric mutations (recorded in history)
   updateConfig: (patch: Partial<ParametricModelConfig>) => void;
@@ -183,6 +196,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     measurePoints: [],
     drawStartPointMm: null,
 
+    sunStudyEnabled: false,
+    sunHour: 10.5,
+    sectionCutEnabled: false,
+    sectionCutHeightMm: 1600,
+
     past: [],
     future: [],
 
@@ -227,6 +245,68 @@ export const useStudioStore = create<StudioState>((set, get) => {
     clearMeasure: () => set({ measurePoints: [] }),
     setDrawStartPoint: (drawStartPointMm) => set({ drawStartPointMm }),
 
+    toggleSunStudy: () => set((s) => ({ sunStudyEnabled: !s.sunStudyEnabled })),
+    setSunHour: (sunHour) => set({ sunHour: Math.max(6, Math.min(18, sunHour)) }),
+    toggleSectionCut: () => set((s) => ({ sectionCutEnabled: !s.sectionCutEnabled })),
+    setSectionCutHeightMm: (sectionCutHeightMm) =>
+      set({ sectionCutHeightMm: Math.max(200, Math.min(5000, sectionCutHeightMm)) }),
+
+    runCopilotPrompt: (prompt) => {
+      const action = parseCopilotPrompt(prompt);
+      if (action.kind === 'build-assembly') {
+        const spec = SHOWROOM_TEMPLATES.find((t) => t.id === action.template);
+        get().updateConfig({
+          template: action.template,
+          modelCode: spec?.modelCode ?? 'FORGE-CUSTOM',
+          widthMm: action.widthMm ?? spec?.defaultWidthMm ?? get().config.widthMm,
+          heightMm: action.heightMm ?? spec?.defaultHeightMm ?? get().config.heightMm,
+          depthMm: action.depthMm ?? spec?.defaultDepthMm ?? get().config.depthMm,
+          material: action.material ?? get().config.material,
+        });
+        return action.summary;
+      }
+
+      if (action.kind === 'add-element') {
+        const history = pushHistory();
+        const { customElements, config } = get();
+        const idx = customElements.length + 1;
+        const isWall = action.elementKind === 'wall';
+        const newEl: CadElement3D = {
+          id: `copilot-${action.elementKind}-${Date.now()}`,
+          name: action.summary,
+          layer: 'custom',
+          positionMm: [0, action.heightMm / 2, isWall ? -400 : 400],
+          sizeMm: isWall
+            ? [action.lengthMm, action.heightMm, 150]
+            : [action.lengthMm, action.heightMm, action.lengthMm],
+          rotationRad: [0, 0, 0],
+          material: action.material ?? config.material,
+          profileType: isWall ? 'solid-box' : action.profileType ?? 'metalon-square',
+          hollowProfile: !isWall,
+          wallThicknessMm: isWall ? 150 : 3.0,
+          visible: true,
+          locked: false,
+          isParametric: false,
+        };
+        const nextCustom = [...customElements, newEl];
+        persistSnapshot({ config, customElements: nextCustom });
+        set({
+          ...history,
+          customElements: nextCustom,
+          selectedId: newEl.id,
+          activeTool: 'move',
+        });
+        return `Adicionado: ${action.summary}`;
+      }
+
+      if (action.kind === 'set-material') {
+        get().setMaterial(action.material);
+        return action.summary;
+      }
+
+      return action.summary;
+    },
+
     updateConfig: (patch) => {
       const history = pushHistory();
       const nextConfig: ParametricModelConfig = { ...get().config, ...patch };
@@ -240,17 +320,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     setTemplate: (template) => {
-      const modelCodes: Record<CadTemplateId, string> = {
-        'g750-vanguard': 'G-750 VANGUARD',
-        'industrial-frame': 'IND-400 GRID',
-        'guardrail-nbr': 'NBR-14718 GUARD',
-        'blank-canvas': 'CUSTOM SKETCH',
-      };
-      const nextHeight = template === 'guardrail-nbr' ? 1100 : get().config.heightMm;
+      const spec = SHOWROOM_TEMPLATES.find((t) => t.id === template);
       get().updateConfig({
         template,
-        modelCode: modelCodes[template],
-        heightMm: nextHeight,
+        modelCode: spec?.modelCode ?? 'FORGE-CUSTOM',
+        widthMm: spec?.defaultWidthMm ?? get().config.widthMm,
+        heightMm: spec?.defaultHeightMm ?? get().config.heightMm,
+        depthMm: spec?.defaultDepthMm ?? get().config.depthMm,
       });
     },
 

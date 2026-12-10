@@ -51,7 +51,7 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
 
     const exported = useStudioStore.getState().exportForgeJson();
     useStudioStore.getState().resetScene();
-    expect(useStudioStore.getState().config.widthMm).toBe(3500);
+    expect(useStudioStore.getState().config.widthMm).toBe(4200);
     expect(useStudioStore.getState().customElements.length).toBe(0);
 
     const ok = useStudioStore.getState().importForgeJson(exported);

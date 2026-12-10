@@ -9,7 +9,19 @@ export type FamiliaPadrao = 'reto' | 'ondulado' | 'cruzado' | 'geometrico';
 
 export type EstiloMoldura = 'tubular' | 'industrial' | 'cantoneira' | 'minimalista';
 
-export type BaseMaterial = 'carbon-steel' | 'aluminum' | 'corten-steel';
+export type BaseMaterial =
+  | 'carbon-steel'
+  | 'aluminum'
+  | 'corten-steel'
+  | 'brushed-brass'
+  | 'concrete'
+  | 'plaster-white'
+  | 'terracotta-brick'
+  | 'travertine-marble'
+  | 'oak-wood'
+  | 'mdf-graphite'
+  | 'clear-glass'
+  | 'smoked-glass';
 
 export interface GenesPeca {
   // Continuous geometric parameters

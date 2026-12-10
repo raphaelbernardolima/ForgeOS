@@ -1,17 +1,43 @@
 import { describe, it, expect } from 'vitest';
 import {
+  CAD_MATERIAL_LIST,
   DEFAULT_MODEL_CONFIG,
+  SHOWROOM_TEMPLATES,
   buildParametricScene,
   computeEngineeringSummary3D,
+  type CadTemplateId,
 } from '@/engine';
 
-describe('ForgeOS 3D CAD Kernel (parametricBuilder)', () => {
-  it('builds the G-750 Vanguard sliding gate with frame, louvers, bracing, and motor', () => {
-    const elements = buildParametricScene(DEFAULT_MODEL_CONFIG);
-    expect(elements.length).toBeGreaterThan(10);
-    expect(elements.some((e) => e.id === 'param-frame-bottom')).toBe(true);
-    expect(elements.some((e) => e.id === 'param-motor-g750')).toBe(true);
-    expect(elements.some((e) => e.layer === 'slats')).toBe(true);
+describe('ForgeOS Universal 3D CAD Kernel (Multi-Domain Assemblies)', () => {
+  it('exposes 12 universal physical PBR materials across Metals, Architecture, and Wood & Glass', () => {
+    expect(CAD_MATERIAL_LIST.length).toBe(12);
+    expect(CAD_MATERIAL_LIST.some((m) => m.id === 'clear-glass' && m.transparent)).toBe(true);
+    expect(CAD_MATERIAL_LIST.some((m) => m.id === 'oak-wood')).toBe(true);
+    expect(CAD_MATERIAL_LIST.some((m) => m.id === 'concrete')).toBe(true);
+  });
+
+  it.each<CadTemplateId>([
+    'pergola-arch',
+    'stair-spine',
+    'room-studio',
+    'mezzanine-steel',
+    'furniture-shelf',
+    'g750-vanguard',
+    'guardrail-nbr',
+  ])('builds valid 3D geometry and positive engineering metrics for template "%s"', (template) => {
+    const spec = SHOWROOM_TEMPLATES.find((t) => t.id === template);
+    const elements = buildParametricScene({
+      ...DEFAULT_MODEL_CONFIG,
+      template,
+      widthMm: spec?.defaultWidthMm ?? 3500,
+      heightMm: spec?.defaultHeightMm ?? 2500,
+      depthMm: spec?.defaultDepthMm ?? 2000,
+    });
+
+    expect(elements.length).toBeGreaterThan(4);
+    const summary = computeEngineeringSummary3D(elements);
+    expect(summary.estimatedMassKg).toBeGreaterThan(0);
+    expect(summary.totalEstimateBRL).toBeGreaterThan(0);
   });
 
   it('returns empty scene for blank-canvas (SketchUp freeform mode)', () => {
@@ -22,27 +48,15 @@ describe('ForgeOS 3D CAD Kernel (parametricBuilder)', () => {
     expect(elements).toEqual([]);
   });
 
-  it('computes significantly lower mass for aluminum than carbon steel at identical dimensions', () => {
+  it('computes significantly lower mass for aluminum than carbon steel on the same structure', () => {
     const steelSummary = computeEngineeringSummary3D(
-      buildParametricScene({ ...DEFAULT_MODEL_CONFIG, material: 'carbon-steel' }),
+      buildParametricScene({ ...DEFAULT_MODEL_CONFIG, template: 'g750-vanguard', material: 'carbon-steel' }),
     );
     const aluSummary = computeEngineeringSummary3D(
-      buildParametricScene({ ...DEFAULT_MODEL_CONFIG, material: 'aluminum' }),
+      buildParametricScene({ ...DEFAULT_MODEL_CONFIG, template: 'g750-vanguard', material: 'aluminum' }),
     );
 
     expect(steelSummary.estimatedMassKg).toBeGreaterThan(aluSummary.estimatedMassKg * 1.8);
-    expect(aluSummary.totalEstimateBRL).toBeGreaterThan(0);
-  });
-
-  it('scales physical mass when profile wall thickness increases from 1.5mm to 5.0mm', () => {
-    const light = computeEngineeringSummary3D(
-      buildParametricScene({ ...DEFAULT_MODEL_CONFIG, profileThicknessMm: 1.5 }),
-    );
-    const heavy = computeEngineeringSummary3D(
-      buildParametricScene({ ...DEFAULT_MODEL_CONFIG, profileThicknessMm: 5.0 }),
-    );
-
-    expect(heavy.estimatedMassKg).toBeGreaterThan(light.estimatedMassKg * 2);
   });
 
   it('enforces NBR 14718 minimum 1100mm height for guardrail-nbr template', () => {

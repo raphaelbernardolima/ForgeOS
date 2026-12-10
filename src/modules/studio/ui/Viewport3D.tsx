@@ -9,6 +9,7 @@ import {
   Html,
   Line,
   OrbitControls,
+  Sky,
   TransformControls,
 } from '@react-three/drei';
 import * as THREE from 'three';
@@ -112,6 +113,7 @@ interface CadMeshProps {
   snapMm: number;
   measureMode: boolean;
   drawMode: boolean;
+  clippingPlanes: THREE.Plane[];
   onSelect: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
   onDraggingChange: (dragging: boolean) => void;
@@ -133,6 +135,7 @@ const CadMesh: React.FC<CadMeshProps> = ({
   snapMm,
   measureMode,
   drawMode,
+  clippingPlanes,
   onSelect,
   onMeasureClick,
   onDraggingChange,
@@ -264,9 +267,12 @@ const CadMesh: React.FC<CadMeshProps> = ({
         color={baseColor}
         metalness={isClay ? 0.05 : mat.metalness}
         roughness={isClay ? 0.88 : mat.roughness}
-        transparent={isXray}
-        opacity={isXray ? 0.35 : 1}
+        transparent={isXray || Boolean(mat.transparent)}
+        opacity={isXray ? 0.35 : (mat.opacity ?? 1)}
         wireframe={isWireframe}
+        clippingPlanes={clippingPlanes}
+        clipShadows
+        side={clippingPlanes.length > 0 ? THREE.DoubleSide : THREE.FrontSide}
       />
       <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
     </mesh>
@@ -317,12 +323,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
     showGrid,
     measurePoints,
     drawStartPointMm,
+    sunStudyEnabled,
+    sunHour,
+    sectionCutEnabled,
+    sectionCutHeightMm,
     addMeasurePoint,
     clearMeasure,
     setDrawStartPoint,
     addDrawnBeam,
     transformElement,
   } = useStudioStore();
+
+  const clippingPlanes = useMemo(() => {
+    if (!sectionCutEnabled) return [];
+    return [new THREE.Plane(new THREE.Vector3(0, -1, 0), sectionCutHeightMm * MM_TO_M)];
+  }, [sectionCutEnabled, sectionCutHeightMm]);
+
+  const sunPosition = useMemo<[number, number, number]>(() => {
+    // Map sunHour (6..18) to realistic solar arc (east -> zenith -> west)
+    const t = (sunHour - 6) / 12; // 0..1
+    const elevation = Math.sin(t * Math.PI) * 14 + 1.5;
+    const x = -Math.cos(t * Math.PI) * 14;
+    const z = 7;
+    return [x, elevation, z];
+  }, [sunHour]);
 
   const allElements = useMemo(
     () =>
@@ -509,26 +533,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
       <Canvas
         shadows
         dpr={[1, 2]}
-        gl={{ preserveDrawingBuffer: true, antialias: true }}
-        camera={{ position: [3.6, 2.4, 4.2], fov: 38, near: 0.05, far: 100 }}
+        gl={{ preserveDrawingBuffer: true, antialias: true, localClippingEnabled: true }}
+        camera={{ position: [4.2, 2.8, 4.8], fov: 38, near: 0.05, far: 120 }}
         onPointerMissed={() => {
           if (!measureMode && !drawMode) setSelectedId(null);
         }}
       >
-        <color attach="background" args={[renderMode === 'clay' ? '#F1F5F9' : '#E8EEF3']} />
-        <fog attach="fog" args={['#E8EEF3', 14, 34]} />
+        {sunStudyEnabled ? (
+          <Sky
+            distance={450000}
+            sunPosition={sunPosition}
+            inclination={0.49}
+            azimuth={0.25}
+          />
+        ) : (
+          <>
+            <color attach="background" args={[renderMode === 'clay' ? '#F1F5F9' : '#E8EEF3']} />
+            <fog attach="fog" args={['#E8EEF3', 16, 40]} />
+          </>
+        )}
 
-        {/* Architectural Studio Lighting */}
-        <ambientLight intensity={0.78} />
+        {/* Architectural Studio / Real Solar Lighting */}
+        <ambientLight intensity={sunStudyEnabled ? 0.55 : 0.78} />
         <directionalLight
-          position={[6, 10, 6]}
-          intensity={1.35}
+          position={sunStudyEnabled ? sunPosition : [6, 10, 6]}
+          intensity={sunStudyEnabled ? 2.0 : 1.35}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-5}
-          shadow-camera-right={5}
-          shadow-camera-top={5}
-          shadow-camera-bottom={-5}
+          shadow-camera-left={-6}
+          shadow-camera-right={6}
+          shadow-camera-top={6}
+          shadow-camera-bottom={-6}
         />
         <directionalLight position={[-5, 4, -4]} intensity={0.45} color="#dbeafe" />
         <hemisphereLight args={['#ffffff', '#cbd5e1', 0.45]} />
@@ -633,6 +668,20 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
           </mesh>
         )}
 
+        {/* Live 3D Section Cut Plane Indicator */}
+        {sectionCutEnabled && (
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, sectionCutHeightMm * MM_TO_M, 0]}>
+            <planeGeometry args={[7, 7]} />
+            <meshBasicMaterial
+              color="#0F3D3E"
+              transparent
+              opacity={0.08}
+              side={THREE.DoubleSide}
+            />
+            <Edges color="#0F3D3E" />
+          </mesh>
+        )}
+
         {/* Render All 3D CAD Elements */}
         <group>
           {allElements.map((el) => (
@@ -645,6 +694,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({ canvasContainerRef }) =>
               snapMm={snapMm}
               measureMode={measureMode}
               drawMode={drawMode}
+              clippingPlanes={clippingPlanes}
               onSelect={setSelectedId}
               onMeasureClick={addMeasurePoint}
               onDraggingChange={setIsDraggingGizmo}

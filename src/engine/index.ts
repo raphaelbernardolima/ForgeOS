@@ -1,8 +1,8 @@
 /**
- * ForgeOS — CAD Engine Public API
- * All geometry generation, 3D parametric kernels, real metal profiles,
- * 1D stock cut optimizer, material specs, and CAD exporters live here,
- * strictly decoupled from React.
+ * ForgeOS — Universal CAD & Engineering Engine Public API
+ * Pure geometry kernels, universal PBR materials, real metal profiles,
+ * multi-domain parametric assemblies, 1D stock cut optimizer,
+ * Forge Copilot Text-to-3D parser, and CAD exporters.
  */
 
 export {
@@ -15,7 +15,9 @@ export {
 export {
   CAD_MATERIALS,
   CAD_MATERIAL_LIST,
+  MATERIAL_CATEGORIES,
   type MaterialSpec,
+  type MaterialCategory,
 } from './cad3d/materials';
 
 export {
@@ -26,6 +28,12 @@ export {
   type MetalProfileType,
   type MetalProfileSpec,
 } from './cad3d/profiles';
+
+export {
+  SHOWROOM_TEMPLATES,
+  type AssemblyCategory,
+  type ShowroomTemplateSpec,
+} from './cad3d/assemblies';
 
 export {
   DEFAULT_MODEL_CONFIG,
@@ -54,3 +62,8 @@ export {
   type CutOptimizationReport,
   type CutOptimizerOptions,
 } from './engineering/cutOptimizer';
+
+export {
+  parseCopilotPrompt,
+  type CopilotAction,
+} from './copilot/copilotParser';

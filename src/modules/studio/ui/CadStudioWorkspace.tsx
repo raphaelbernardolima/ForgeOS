@@ -6,6 +6,7 @@ import {
   Columns3,
   Download,
   Grid3x3,
+  LayoutGrid,
   Maximize2,
   MousePointer2,
   Move,
@@ -15,6 +16,9 @@ import {
   RotateCw,
   Ruler,
   ScanLine,
+  Scissors,
+  Sparkles,
+  Sun,
   Undo2,
   Upload,
 } from 'lucide-react';
@@ -30,6 +34,8 @@ import { Viewport3D } from './Viewport3D';
 import { StudioInspector } from './StudioInspector';
 import { CutOptimizerModal } from './CutOptimizerModal';
 import { TechnicalBlueprintModal } from './TechnicalBlueprintModal';
+import { ShowroomModal } from './ShowroomModal';
+import { CommandPalette } from './CommandPalette';
 
 const CAMERA_BUTTONS: { id: CameraPreset; label: string }[] = [
   { id: 'iso', label: 'Iso' },
@@ -54,6 +60,8 @@ export const CadStudioWorkspace: React.FC = () => {
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [cutOptimizerOpen, setCutOptimizerOpen] = useState(false);
   const [blueprintOpen, setBlueprintOpen] = useState(false);
+  const [showroomOpen, setShowroomOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
 
   const {
     config,
@@ -67,10 +75,20 @@ export const CadStudioWorkspace: React.FC = () => {
     showDimensions,
     showGrid,
     wireframeMode,
+    sunStudyEnabled,
+    sunHour,
+    sectionCutEnabled,
+    sectionCutHeightMm,
     past,
     future,
     setTool,
     setActiveProfileType,
+    setTemplate,
+    toggleSunStudy,
+    setSunHour,
+    toggleSectionCut,
+    setSectionCutHeightMm,
+    runCopilotPrompt,
     setCameraPreset,
     setSnapMm,
     toggleDimensions,
@@ -100,6 +118,11 @@ export const CadStudioWorkspace: React.FC = () => {
 
       const key = e.key.toLowerCase();
 
+      if ((e.ctrlKey || e.metaKey) && key === 'k') {
+        e.preventDefault();
+        setCopilotOpen((prev) => !prev);
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -226,6 +249,27 @@ export const CadStudioWorkspace: React.FC = () => {
             </span>
           </div>
 
+          {/* Showroom & Forge Copilot (Ctrl+K) */}
+          <button
+            type="button"
+            onClick={() => setShowroomOpen(true)}
+            className="flex items-center gap-1.5 border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+          >
+            <LayoutGrid className="h-3.5 w-3.5 text-[#0F3D3E]" />
+            <span className="hidden sm:inline">Showroom</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCopilotOpen(true)}
+            title="Forge Copilot Text-to-3D (Ctrl+K)"
+            className="flex items-center gap-1.5 border border-[#0F3D3E]/30 bg-[#E6F0F0] px-2.5 py-1.5 text-xs font-semibold text-[#0F3D3E] transition-colors hover:bg-[#0F3D3E] hover:text-white"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Copilot</span>
+            <span className="hidden font-mono text-[10px] opacity-75 lg:inline">Ctrl+K</span>
+          </button>
+
           <div className="hidden h-5 w-px bg-slate-200 md:block" />
 
           {/* Undo / Redo */}
@@ -266,6 +310,61 @@ export const CadStudioWorkspace: React.FC = () => {
                 {cam.label}
               </button>
             ))}
+          </div>
+
+          {/* Sun Study & Section Cut Quick Controls */}
+          <div className="hidden items-center gap-1.5 xl:flex">
+            <button
+              type="button"
+              onClick={toggleSunStudy}
+              title="Estudo Solar Físico (Sky + Sombras)"
+              className={`flex items-center gap-1 border px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                sunStudyEnabled
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" />
+              <span>{sunStudyEnabled ? `${Math.floor(sunHour)}h` : 'Sol'}</span>
+            </button>
+            {sunStudyEnabled && (
+              <input
+                type="range"
+                min={6}
+                max={18}
+                step={0.5}
+                value={sunHour}
+                onChange={(e) => setSunHour(Number(e.target.value))}
+                className="w-16 accent-[#0F3D3E]"
+                title="Hora do dia (6h–18h)"
+              />
+            )}
+
+            <button
+              type="button"
+              onClick={toggleSectionCut}
+              title="Corte Arquitetônico 3D (Section Plane)"
+              className={`flex items-center gap-1 border px-2 py-1 font-mono text-[11px] font-semibold transition-colors ${
+                sectionCutEnabled
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+              }`}
+            >
+              <Scissors className="h-3.5 w-3.5" />
+              <span>Corte</span>
+            </button>
+            {sectionCutEnabled && (
+              <input
+                type="range"
+                min={300}
+                max={3500}
+                step={50}
+                value={sectionCutHeightMm}
+                onChange={(e) => setSectionCutHeightMm(Number(e.target.value))}
+                className="w-16 accent-[#0F3D3E]"
+                title={`Altura do Corte: ${sectionCutHeightMm} mm`}
+              />
+            )}
           </div>
 
           {/* Active Structural Profile Selector */}
@@ -555,6 +654,25 @@ export const CadStudioWorkspace: React.FC = () => {
         onClose={() => setBlueprintOpen(false)}
         config={config}
         elements={getVisibleElements()}
+      />
+
+      <ShowroomModal
+        isOpen={showroomOpen}
+        onClose={() => setShowroomOpen(false)}
+        activeTemplate={config.template}
+        onSelectTemplate={(id) => {
+          setTemplate(id);
+          flashBanner('Modelo 3D carregado do Showroom');
+        }}
+      />
+
+      <CommandPalette
+        isOpen={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        onExecutePrompt={(prompt) => {
+          const summary = runCopilotPrompt(prompt);
+          flashBanner(summary);
+        }}
       />
     </div>
   );

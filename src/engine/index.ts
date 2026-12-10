@@ -125,3 +125,13 @@ export {
   type SnapKind,
   type SnapResult3D,
 } from './cad3d/snapping';
+
+export {
+  DISPLAY_UNITS,
+  mmToDisplay,
+  displayToMm,
+  formatLength,
+  getUnitStep,
+  parseMeasurementInput,
+  type DisplayUnit,
+} from './cad3d/units';

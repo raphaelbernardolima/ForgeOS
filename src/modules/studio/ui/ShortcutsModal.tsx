@@ -13,6 +13,7 @@ const GROUPS: { title: string; items: { key: string; desc: string }[] }[] = [
       { key: 'W', desc: 'Erguer Parede 3D no Grid' },
       { key: 'L', desc: 'Desenhar Perfil Metálico 3D' },
       { key: 'R', desc: 'Desenhar Retângulo 3D (Laje/Bloco)' },
+      { key: 'C', desc: 'Desenhar Círculo / Cilindro 3D' },
       { key: 'G', desc: 'Polígono 2D Livre → Extrudar 3D' },
       { key: 'O', desc: 'Offset Paralelo 80mm na Peça' },
       { key: '← / →', desc: 'Travar Eixo Z (Azul) / X (Vermelho)' },

@@ -39,8 +39,10 @@ import {
   SURFACE_FINISHES,
   analyzeStructure,
   computeMeasure3D,
+  formatLength,
   getProceduralPbrTextures,
   getProfile2DPolygonMm,
+  parseMeasurementInput,
   snapPoint3D,
   type AxisLock,
   type CadElement3D,
@@ -100,6 +102,59 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
       shape.lineTo(0, h / 2);
       shape.closePath();
       const geom = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+      geom.center();
+      return geom;
+    }
+
+    if (element.shapeType === 'arch') {
+      const [wMm, hMm, dMm] = element.sizeMm;
+      const w = wMm * MM_TO_M;
+      const h = hMm * MM_TO_M;
+      const d = dMm * MM_TO_M;
+      const halfW = w / 2;
+      const halfH = h / 2;
+      const pillarW = Math.max(w * 0.2, 0.08);
+      const innerR = Math.max(halfW - pillarW, 0.05);
+      const archCenterY = Math.min(halfH - pillarW - innerR, halfH * 0.15);
+
+      const shape = new THREE.Shape();
+      shape.moveTo(-halfW, -halfH);
+      shape.lineTo(-halfW, halfH);
+      shape.lineTo(halfW, halfH);
+      shape.lineTo(halfW, -halfH);
+      shape.lineTo(innerR, -halfH);
+      shape.lineTo(innerR, archCenterY);
+      shape.absarc(0, archCenterY, innerR, 0, Math.PI, false);
+      shape.lineTo(-innerR, -halfH);
+      shape.closePath();
+
+      const geom = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false, curveSegments: 24 });
+      geom.center();
+      return geom;
+    }
+
+    if (element.shapeType === 'stairs') {
+      const [wMm, hMm, dMm] = element.sizeMm;
+      const w = wMm * MM_TO_M;
+      const h = hMm * MM_TO_M;
+      const d = dMm * MM_TO_M;
+      const steps = 8;
+      const stepRun = d / steps;
+      const stepRise = h / steps;
+
+      const shape = new THREE.Shape();
+      shape.moveTo(-d / 2, -h / 2);
+      shape.lineTo(d / 2, -h / 2);
+      for (let i = 0; i < steps; i++) {
+        const xRight = d / 2 - i * stepRun;
+        const yTop = -h / 2 + (steps - i) * stepRise;
+        shape.lineTo(xRight, yTop);
+        shape.lineTo(xRight - stepRun, yTop);
+      }
+      shape.closePath();
+
+      const geom = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
+      geom.rotateY(Math.PI / 2);
       geom.center();
       return geom;
     }
@@ -198,6 +253,35 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
     () => (renderMode === 'pbr' ? getProceduralPbrTextures(element.material) : null),
     [renderMode, element.material],
   );
+  const [userTexture, setUserTexture] = useState<THREE.Texture | null>(null);
+
+  useEffect(() => {
+    if (!element.customTextureUrl) {
+      setUserTexture(null);
+      return;
+    }
+    let cancelled = false;
+    let loadedTex: THREE.Texture | null = null;
+    const loader = new THREE.TextureLoader();
+    loader.load(element.customTextureUrl, (tex) => {
+      if (cancelled) {
+        tex.dispose();
+        return;
+      }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      const rep = Math.max(1, element.textureRepeat ?? 1);
+      tex.repeat.set(rep, rep);
+      tex.needsUpdate = true;
+      loadedTex = tex;
+      setUserTexture(tex);
+    });
+    return () => {
+      cancelled = true;
+      loadedTex?.dispose();
+    };
+  }, [element.customTextureUrl, element.textureRepeat]);
 
   useEffect(() => {
     return () => {
@@ -303,6 +387,20 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       const radius = Math.min(size[0], size[1], size[2]) / 2;
       return <sphereGeometry args={[radius, 28, 20]} />;
     }
+    if (element.shapeType === 'cone') {
+      const radius = Math.min(size[0], size[2]) / 2;
+      return <coneGeometry args={[radius, size[1], 28]} />;
+    }
+    if (element.shapeType === 'torus') {
+      const radius = Math.max(0.05, Math.min(size[0], size[1]) / 2 - size[2] / 2);
+      const tube = Math.max(0.03, size[2] / 2);
+      return <torusGeometry args={[radius, tube, 20, 42]} />;
+    }
+    if (element.shapeType === 'capsule') {
+      const radius = Math.min(size[0], size[2]) / 2;
+      const bodyLen = Math.max(0.04, size[1] - radius * 2);
+      return <capsuleGeometry args={[radius, bodyLen, 12, 24]} />;
+    }
     if (element.profileType === 'round-tube') {
       const isHorizontalX = size[0] > size[1];
       const radius = Math.min(size[0], size[1], size[2]) / 2;
@@ -388,9 +486,17 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
         />
       ) : (
         <meshStandardMaterial
-          color={pbrTextures && !hasCustomColor && renderMode === 'pbr' ? '#FFFFFF' : baseColor}
-          map={!hasCustomColor ? (pbrTextures?.map ?? null) : null}
-          bumpMap={!hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
+          color={
+            (userTexture || (pbrTextures && !hasCustomColor)) && renderMode === 'pbr'
+              ? '#FFFFFF'
+              : baseColor
+          }
+          map={
+            renderMode === 'pbr'
+              ? (userTexture ?? (!hasCustomColor ? (pbrTextures?.map ?? null) : null))
+              : null
+          }
+          bumpMap={!userTexture && !hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
           bumpScale={
             element.material === 'terracotta-brick'
               ? 0.025
@@ -540,6 +646,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     selectedId,
     selectedIds,
     snapMm,
+    displayUnit,
     setTool,
     setSelectedId,
     toggleSelectId,
@@ -594,6 +701,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     addDrawnBeam,
     addDrawnWall,
     addDrawnRectangle,
+    addDrawnCircle,
     addPolygonVertex,
     clearPolygonDraft,
     commitPolygonExtrude,
@@ -644,10 +752,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const measureMode = activeTool === 'measure';
   const wallMode = activeTool === 'wall';
   const rectMode = activeTool === 'rect';
+  const circleMode = activeTool === 'circle';
   const polygonMode = activeTool === 'polygon';
   const paintMode = activeTool === 'paint';
   const eyedropperMode = activeTool === 'eyedropper';
-  const drawMode = activeTool === 'draw' || wallMode || rectMode || polygonMode;
+  const drawMode = activeTool === 'draw' || wallMode || rectMode || circleMode || polygonMode;
 
   // Auto-Tour Cinematic Playback across Saved Camera Scenes
   useEffect(() => {
@@ -719,13 +828,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const handleVcbSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const mm = Number(vcbInput.trim());
-    if (!Number.isFinite(mm) || mm < 40) {
+    const mm = parseMeasurementInput(vcbInput, displayUnit);
+    if (mm === null || mm < 40) {
       setVcbInput('');
       return;
     }
 
-    if (drawMode && drawStartPointMm && drawHoverPtMm) {
+    if (circleMode && drawStartPointMm) {
+      addDrawnCircle(drawStartPointMm, mm, 200);
+      setDrawHoverPtMm(null);
+    } else if (drawMode && drawStartPointMm && drawHoverPtMm) {
       const dx = drawHoverPtMm[0] - drawStartPointMm[0];
       const dz = drawHoverPtMm[2] - drawStartPointMm[2];
       const len = Math.hypot(dx, dz) || 1;
@@ -947,12 +1059,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
               {drawStartPointMm
-                ? `${rectMode ? 'Retângulo 3D' : wallMode ? 'Parede' : 'Perfil'}: clique no fim (${drawPreviewLenMm} mm) ou digite no VCB`
-                : rectMode
-                  ? 'Retângulo 3D (R): clique no canto inicial no grid'
-                  : wallMode
-                    ? 'Erguer Parede (W): clique no ponto inicial no grid'
-                    : 'Desenhar Perfil (L): clique no ponto inicial no grid'}
+                ? `${circleMode ? 'Círculo 3D (Raio)' : rectMode ? 'Retângulo 3D' : wallMode ? 'Parede' : 'Perfil'}: clique no fim (${formatLength(drawPreviewLenMm, displayUnit)}) ou digite no VCB`
+                : circleMode
+                  ? 'Círculo 3D (C): clique no centro no grid'
+                  : rectMode
+                    ? 'Retângulo 3D (R): clique no canto inicial no grid'
+                    : wallMode
+                      ? 'Erguer Parede (W): clique no ponto inicial no grid'
+                      : 'Desenhar Perfil (L): clique no ponto inicial no grid'}
             </span>
             <button
               type="button"
@@ -972,7 +1086,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 ? 'Trena 3D: clique no Ponto A'
                 : measurePoints.length === 1
                   ? 'Trena 3D: clique no Ponto B'
-                  : `Distância exata: ${measureResult?.distanceMm ?? 0} mm`}
+                  : `Distância exata: ${formatLength(measureResult?.distanceMm ?? 0, displayUnit)}`}
             </span>
             {measurePoints.length > 0 && (
               <button
@@ -1108,8 +1222,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     }}
                     className="w-32 accent-[#0F3D3E]"
                   />
-                  <span className="w-14 font-mono text-xs font-bold text-[#0F3D3E]">
-                    {sectionCutHeightMm}mm
+                  <span className="w-16 font-mono text-xs font-bold text-[#0F3D3E]">
+                    {formatLength(sectionCutHeightMm, displayUnit)}
                   </span>
                   {sectionCutEnabled && (
                     <button
@@ -1367,8 +1481,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     type="text"
                     value={vcbInput}
                     onChange={(e) => setVcbInput(e.target.value)}
-                    placeholder={drawMode && drawStartPointMm ? `${drawPreviewLenMm} mm` : 'mm ↵'}
-                    className="w-16 bg-transparent font-mono text-xs font-semibold text-[#0F3D3E] outline-none placeholder:text-slate-400"
+                    placeholder={
+                      drawMode && drawStartPointMm
+                        ? formatLength(drawPreviewLenMm, displayUnit)
+                        : `${displayUnit} ↵`
+                    }
+                    title={`Digite uma medida em ${displayUnit} ou com sufixo (ex: 3.5m, 80cm, 450mm) + Enter`}
+                    className="w-20 bg-transparent font-mono text-xs font-semibold text-[#0F3D3E] outline-none placeholder:text-slate-400"
                   />
                 </form>
               </>
@@ -1523,7 +1642,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 if (!drawStartPointMm) {
                   setDrawStartPoint(pt);
                 } else {
-                  if (rectMode) addDrawnRectangle(drawStartPointMm, pt, 200);
+                  if (circleMode) {
+                    const radiusMm = Math.hypot(
+                      pt[0] - drawStartPointMm[0],
+                      pt[2] - drawStartPointMm[2],
+                    );
+                    addDrawnCircle(drawStartPointMm, radiusMm, 200);
+                  } else if (rectMode) addDrawnRectangle(drawStartPointMm, pt, 200);
                   else if (wallMode) addDrawnWall(drawStartPointMm, pt);
                   else addDrawnBeam(drawStartPointMm, pt);
                   setDrawHoverPtMm(null);
@@ -1619,7 +1744,45 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {drawMode && !rectMode && !polygonMode && drawStartPointMm && drawHoverPtMm && (
+        {/* Live Interactive Circle Ghost Preview */}
+        {circleMode && drawStartPointMm && drawHoverPtMm && (
+          <group>
+            <mesh
+              position={[
+                drawStartPointMm[0] * MM_TO_M,
+                0.1,
+                drawStartPointMm[2] * MM_TO_M,
+              ]}
+            >
+              <cylinderGeometry
+                args={[
+                  Math.max(0.05, drawPreviewLenMm * MM_TO_M),
+                  Math.max(0.05, drawPreviewLenMm * MM_TO_M),
+                  0.2,
+                  32,
+                ]}
+              />
+              <meshStandardMaterial color="#0F3D3E" transparent opacity={0.3} />
+              <Edges color="#0F3D3E" />
+            </mesh>
+            {drawPreviewLenMm >= 40 && (
+              <Html
+                position={[
+                  drawStartPointMm[0] * MM_TO_M,
+                  0.32,
+                  drawStartPointMm[2] * MM_TO_M,
+                ]}
+                center
+              >
+                <div className="whitespace-nowrap rounded-full bg-[#0F3D3E] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white shadow-md">
+                  R = {formatLength(drawPreviewLenMm, displayUnit)}
+                </div>
+              </Html>
+            )}
+          </group>
+        )}
+
+        {drawMode && !rectMode && !circleMode && !polygonMode && drawStartPointMm && drawHoverPtMm && (
           <group>
             <mesh
               position={[
@@ -1657,7 +1820,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 center
               >
                 <div className="whitespace-nowrap rounded-full bg-[#0F3D3E] px-2.5 py-0.5 font-mono text-[11px] font-bold text-white shadow-md">
-                  {drawPreviewLenMm} mm
+                  {formatLength(drawPreviewLenMm, displayUnit)}
                 </div>
               </Html>
             )}
@@ -1757,9 +1920,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             />
             <Html position={measureMidpointM} center>
               <div className="whitespace-nowrap rounded-full bg-[#0F3D3E] px-3 py-1 font-mono text-[11px] font-bold text-white shadow-lg">
-                {measureResult.distanceMm} mm
+                {formatLength(measureResult.distanceMm, displayUnit)}
                 <span className="ml-1.5 font-normal opacity-80">
-                  (ΔX {measureResult.dxMm} · ΔY {measureResult.dyMm} · ΔZ {measureResult.dzMm})
+                  (ΔX {formatLength(measureResult.dxMm, displayUnit)} · ΔY{' '}
+                  {formatLength(measureResult.dyMm, displayUnit)} · ΔZ{' '}
+                  {formatLength(measureResult.dzMm, displayUnit)})
                 </span>
               </div>
             </Html>
@@ -1770,12 +1935,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           <group>
             <Html position={[0, heightM + 0.3, 0]} center distanceFactor={8}>
               <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm">
-                L {config.widthMm} mm
+                L {formatLength(config.widthMm, displayUnit)}
               </div>
             </Html>
             <Html position={[widthM / 2 + 0.38, heightM / 2 + 0.05, 0]} center distanceFactor={8}>
               <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm">
-                H {config.heightMm} mm
+                H {formatLength(config.heightMm, displayUnit)}
               </div>
             </Html>
           </group>

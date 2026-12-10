@@ -17,7 +17,17 @@ import {
   buildStairSpineAssembly,
 } from './assemblies';
 
-export type CadShapeType = 'box' | 'cylinder' | 'wedge' | 'sphere' | 'polygon';
+export type CadShapeType =
+  | 'box'
+  | 'cylinder'
+  | 'wedge'
+  | 'sphere'
+  | 'polygon'
+  | 'arch'
+  | 'torus'
+  | 'cone'
+  | 'stairs'
+  | 'capsule';
 
 export type CadTemplateId =
   | 'modern-mansion'
@@ -48,6 +58,10 @@ export interface CadElement3D {
   customColorHex?: string;
   /** Optional PBR surface finish when painted with a custom color */
   surfaceFinish?: SurfaceFinish;
+  /** Optional user-uploaded photo/texture Data URL (e.g. tile, artwork, wallpaper, facade) */
+  customTextureUrl?: string;
+  /** Repeat multiplier for customTextureUrl (defaults to 1) */
+  textureRepeat?: number;
   /** Geometric primitive shape (defaults to 'box' or extruded metal profile) */
   shapeType?: CadShapeType;
   /** 2D XZ polygon vertices in mm (centered around positionMm) when shapeType === 'polygon' */

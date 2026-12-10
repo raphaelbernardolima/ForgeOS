@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDownToLine,
   Box,
@@ -11,6 +11,7 @@ import {
   FileText,
   Grid2x2,
   Group,
+  ImagePlus,
   Layers,
   Lightbulb,
   Lock,
@@ -21,11 +22,13 @@ import {
   Scissors,
   ShieldCheck,
   Sliders,
+  Sparkles,
   SquareDashed,
   Trash2,
   Triangle,
   Ungroup,
   Unlock,
+  X,
 } from 'lucide-react';
 import {
   ARCHITECTURAL_CATALOG,
@@ -36,6 +39,9 @@ import {
   analyzeStructure,
   computeElementMassKg,
   computeEngineeringSummary3D,
+  displayToMm,
+  getUnitStep,
+  mmToDisplay,
   optimizeCutPlan,
   optimizeSheetNesting2D,
   type CatalogItemCategory,
@@ -73,6 +79,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const [catalogCategory, setCatalogCategory] = useState<CatalogItemCategory>('house');
   const [arrayCount, setArrayCount] = useState(4);
   const [arraySpacingMm, setArraySpacingMm] = useState(150);
+  const textureInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
     config,
@@ -80,11 +87,13 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     customElements,
     hiddenLayers,
     activeTool,
+    displayUnit,
     activePaintColorHex,
     activePaintFinish,
     selectedId,
     selectedIds,
     setSelectedId,
+    setTemplate,
     groupSelectedElements,
     ungroupSelectedElements,
     alignSelectedElements,
@@ -97,6 +106,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     addCatalogPreset,
     addPrimitiveShape,
     paintElement,
+    setElementCustomTexture,
     clearElementCustomColor,
     alignSelectedToFloor,
     cutOpeningWithSelected,
@@ -344,10 +354,10 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               </button>
             </div>
 
-            {/* Direct Numeric Size (L / H / P in mm) */}
+            {/* Direct Numeric Size (L / H / P in active displayUnit) */}
             <div>
               <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Tamanho (mm)
+                Tamanho ({displayUnit})
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {(['L', 'H', 'P'] as const).map((label, axis) => (
@@ -360,12 +370,12 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     </span>
                     <input
                       type="number"
-                      min={10}
-                      step={50}
-                      value={Math.round(selectedElement.sizeMm[axis])}
+                      min={mmToDisplay(10, displayUnit)}
+                      step={getUnitStep(displayUnit)}
+                      value={mmToDisplay(selectedElement.sizeMm[axis], displayUnit)}
                       onChange={(e) => {
                         const next: [number, number, number] = [...selectedElement.sizeMm];
-                        next[axis] = Math.max(10, Number(e.target.value) || 10);
+                        next[axis] = Math.max(10, displayToMm(Number(e.target.value) || 0, displayUnit));
                         transformElement(selectedElement.id, { sizeMm: next });
                       }}
                       className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
@@ -375,11 +385,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               </div>
             </div>
 
-            {/* Direct Numeric Position (X / Y / Z in mm) + Align to Floor */}
+            {/* Direct Numeric Position (X / Y / Z in active displayUnit) + Align to Floor */}
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  Posição (mm)
+                  Posição ({displayUnit})
                 </span>
                 <button
                   type="button"
@@ -401,11 +411,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                     </span>
                     <input
                       type="number"
-                      step={50}
-                      value={Math.round(selectedElement.positionMm[axis])}
+                      step={getUnitStep(displayUnit)}
+                      value={mmToDisplay(selectedElement.positionMm[axis], displayUnit)}
                       onChange={(e) => {
                         const next: [number, number, number] = [...selectedElement.positionMm];
-                        next[axis] = Number(e.target.value) || 0;
+                        next[axis] = displayToMm(Number(e.target.value) || 0, displayUnit);
                         transformElement(selectedElement.id, { positionMm: next });
                       }}
                       className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
@@ -514,7 +524,72 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               </div>
             </div>
 
-            {/* Array Linear & Mirror */}
+            {/* Custom Photo / Texture Upload (Any Image → 3D Surface!) */}
+            <div className="space-y-2 border-t border-[#0F3D3E]/10 pt-3">
+              <input
+                ref={textureInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === 'string') {
+                      setElementCustomTexture(selectedElement.id, reader.result, 1);
+                    }
+                  };
+                  reader.readAsDataURL(file);
+                  e.target.value = '';
+                }}
+              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => textureInputRef.current?.click()}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  {selectedElement.customTextureUrl ? 'Trocar Foto / Textura' : 'Aplicar Foto / Textura'}
+                </button>
+                {selectedElement.customTextureUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setElementCustomTexture(selectedElement.id, undefined)}
+                    title="Remover foto/textura"
+                    className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 hover:bg-red-50"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              {selectedElement.customTextureUrl && (
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-[10px] text-slate-500">Repetição</span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={6}
+                    step={1}
+                    value={selectedElement.textureRepeat ?? 1}
+                    onChange={(e) =>
+                      setElementCustomTexture(
+                        selectedElement.id,
+                        selectedElement.customTextureUrl,
+                        Number(e.target.value),
+                      )
+                    }
+                    className="h-1 flex-1 accent-[#0F3D3E]"
+                  />
+                  <span className="font-mono text-[10px] font-bold text-[#0F3D3E]">
+                    {selectedElement.textureRepeat ?? 1}×
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Array Linear & Mirror X / Z */}
             <div className="flex items-center gap-1.5 border-t border-[#0F3D3E]/10 pt-2.5">
               <input
                 type="number"
@@ -527,11 +602,16 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               <span className="text-xs text-slate-400">×</span>
               <input
                 type="number"
-                min={20}
-                step={10}
-                value={arraySpacingMm}
-                onChange={(e) => setArraySpacingMm(Math.max(20, Number(e.target.value) || 100))}
-                className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
+                min={mmToDisplay(20, displayUnit)}
+                step={getUnitStep(displayUnit)}
+                value={mmToDisplay(arraySpacingMm, displayUnit)}
+                onChange={(e) =>
+                  setArraySpacingMm(
+                    Math.max(20, displayToMm(Number(e.target.value) || 0, displayUnit)),
+                  )
+                }
+                title={`Espaçamento do Array em ${displayUnit}`}
+                className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-mono text-xs font-semibold"
               />
               <button
                 type="button"
@@ -543,9 +623,18 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               <button
                 type="button"
                 onClick={() => mirrorSelectedElement('x')}
-                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+                title="Espelhar no eixo X"
+                className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
               >
-                Esp. X
+                Esp.X
+              </button>
+              <button
+                type="button"
+                onClick={() => mirrorSelectedElement('z')}
+                title="Espelhar no eixo Z"
+                className="rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Esp.Z
               </button>
             </div>
           </section>
@@ -566,16 +655,18 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   <div className="mt-1 flex items-center rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 transition-all focus-within:border-[#0F3D3E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0F3D3E]/15">
                     <input
                       type="number"
-                      min={800}
-                      max={8000}
-                      step={50}
-                      value={config.widthMm}
+                      min={mmToDisplay(800, displayUnit)}
+                      max={mmToDisplay(8000, displayUnit)}
+                      step={getUnitStep(displayUnit)}
+                      value={mmToDisplay(config.widthMm, displayUnit)}
                       onChange={(e) =>
-                        updateConfig({ widthMm: Math.max(800, Number(e.target.value) || 800) })
+                        updateConfig({
+                          widthMm: Math.max(800, displayToMm(Number(e.target.value) || 0, displayUnit)),
+                        })
                       }
                       className="w-full bg-transparent font-mono text-sm font-semibold text-slate-900 outline-none"
                     />
-                    <span className="font-mono text-[11px] text-slate-400">mm</span>
+                    <span className="font-mono text-[11px] text-slate-400">{displayUnit}</span>
                   </div>
                 </label>
 
@@ -584,16 +675,18 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   <div className="mt-1 flex items-center rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 transition-all focus-within:border-[#0F3D3E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0F3D3E]/15">
                     <input
                       type="number"
-                      min={config.template === 'guardrail-nbr' ? 1100 : 900}
-                      max={4500}
-                      step={50}
-                      value={config.heightMm}
+                      min={mmToDisplay(config.template === 'guardrail-nbr' ? 1100 : 900, displayUnit)}
+                      max={mmToDisplay(4500, displayUnit)}
+                      step={getUnitStep(displayUnit)}
+                      value={mmToDisplay(config.heightMm, displayUnit)}
                       onChange={(e) =>
-                        updateConfig({ heightMm: Math.max(900, Number(e.target.value) || 900) })
+                        updateConfig({
+                          heightMm: Math.max(900, displayToMm(Number(e.target.value) || 0, displayUnit)),
+                        })
                       }
                       className="w-full bg-transparent font-mono text-sm font-semibold text-slate-900 outline-none"
                     />
-                    <span className="font-mono text-[11px] text-slate-400">mm</span>
+                    <span className="font-mono text-[11px] text-slate-400">{displayUnit}</span>
                   </div>
                 </label>
               </div>
@@ -693,38 +786,101 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </>
         )}
 
-        {/* TAB 2: CONSTRUIR DO ZERO (FORMAS LIVRES + CASAS, MANSÕES & MÓVEIS 1-CLIQUE) */}
+        {/* TAB 2: CONSTRUIR DO ZERO (TERRENO LIVRE + 10 FORMAS 3D + CATÁLOGO UNIVERSAL) */}
         {tab === 'build' && (
           <div className="space-y-3.5">
-            {/* Freeform 3D Shapes (SketchUp Primitives) */}
+            {/* 1-Click Blank Canvas Sandbox */}
+            {config.template !== 'blank-canvas' && (
+              <button
+                type="button"
+                onClick={() => setTemplate('blank-canvas')}
+                className="flex w-full items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 px-3.5 py-2.5 text-left transition-all hover:bg-[#0F3D3E] hover:text-white"
+              >
+                <span className="flex items-center gap-2 text-xs font-bold">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Terreno Livre (Começar do Zero)
+                </span>
+                <span className="font-mono text-[10px] opacity-80">1-clique</span>
+              </button>
+            )}
+
+            {/* Freeform 3D Shapes (10 Universal Primitives + Light) */}
             <div>
               <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                Formas Livres 3D
+                Formas Livres 3D (Construa Qualquer Coisa)
               </p>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('box')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Box className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                  Bloco
+                </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('cylinder')}
                   className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Cylinder className="h-4 w-4 text-[#0F3D3E]" />
+                  <Cylinder className="h-3.5 w-3.5 text-[#0F3D3E]" />
                   Cilindro
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('arch')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <span className="font-mono text-xs font-extrabold leading-3.5 text-[#0F3D3E]">∩</span>
+                  Arco
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('stairs')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <span className="font-mono text-[10px] font-extrabold leading-3.5 text-[#0F3D3E]">▁▄█</span>
+                  Escada
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('wedge')}
                   className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Triangle className="h-4 w-4 text-[#0F3D3E]" />
+                  <Triangle className="h-3.5 w-3.5 text-[#0F3D3E]" />
                   Telhado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('cone')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Triangle className="h-3.5 w-3.5 fill-[#0F3D3E]/15 text-[#0F3D3E]" />
+                  Cone
                 </button>
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('sphere')}
                   className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
-                  <Circle className="h-4 w-4 text-[#0F3D3E]" />
+                  <Circle className="h-3.5 w-3.5 text-[#0F3D3E]" />
                   Esfera
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('torus')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <span className="font-mono text-xs font-extrabold leading-3.5 text-[#0F3D3E]">◎</span>
+                  Anel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('capsule')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <span className="font-mono text-xs font-extrabold leading-3.5 text-[#0F3D3E]">⬭</span>
+                  Cápsula
                 </button>
                 <button
                   type="button"
@@ -732,35 +888,34 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   title="Adicionar Spot de Luz Quente 2700K (brilha no Modo Noite!)"
                   className="flex flex-col items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 py-2 text-[10px] font-semibold text-amber-800 transition-all hover:border-amber-400"
                 >
-                  <Lightbulb className="h-4 w-4 text-amber-500" />
-                  Spot Luz
+                  <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                  Spot
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setCatalogCategory('house')}
-                className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
-                  catalogCategory === 'house'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Casas & Mansões
-              </button>
-              <button
-                type="button"
-                onClick={() => setCatalogCategory('furniture')}
-                className={`rounded-lg py-1.5 text-xs font-semibold transition-all ${
-                  catalogCategory === 'furniture'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                Móveis do Zero
-              </button>
+            <div className="grid grid-cols-4 rounded-xl bg-slate-100 p-1">
+              {(
+                [
+                  { id: 'house', label: 'Casas' },
+                  { id: 'furniture', label: 'Móveis' },
+                  { id: 'outdoor', label: 'Externo' },
+                  { id: 'decor', label: 'Decor' },
+                ] as const
+              ).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCatalogCategory(cat.id)}
+                  className={`rounded-lg py-1.5 text-[11px] font-semibold transition-all ${
+                    catalogCategory === cat.id
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
             </div>
 
             <p className="text-[11px] leading-relaxed text-slate-500">

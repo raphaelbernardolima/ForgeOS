@@ -5,9 +5,9 @@
  */
 
 import type { BaseMaterial } from '@/core/types';
-import type { CadElement3D } from './parametricBuilder';
+import type { CadElement3D, CadShapeType } from './parametricBuilder';
 
-export type CatalogItemCategory = 'house' | 'furniture';
+export type CatalogItemCategory = 'house' | 'furniture' | 'outdoor' | 'decor';
 
 export type CatalogPresetId =
   | 'arch-wall'
@@ -20,7 +20,18 @@ export type CatalogPresetId =
   | 'furn-sofa'
   | 'furn-cabinet'
   | 'furn-island'
-  | 'furn-shelf';
+  | 'furn-shelf'
+  | 'out-tree'
+  | 'out-lawn'
+  | 'out-deck'
+  | 'out-wall-fence'
+  | 'out-arch-portal'
+  | 'dec-stairs'
+  | 'dec-bed'
+  | 'dec-chair'
+  | 'dec-tv-panel'
+  | 'dec-rug'
+  | 'dec-pendant';
 
 export interface CatalogItemSpec {
   id: CatalogPresetId;
@@ -28,6 +39,8 @@ export interface CatalogItemSpec {
   name: string;
   sizeMm: [number, number, number];
   defaultMaterial: BaseMaterial;
+  customColorHex?: string;
+  shapeType?: CadShapeType;
   description: string;
 }
 
@@ -123,6 +136,109 @@ export const ARCHITECTURAL_CATALOG: CatalogItemSpec[] = [
     defaultMaterial: 'oak-wood',
     description: 'Prateleira em carvalho para compor estantes do zero.',
   },
+
+  // --- OUTDOOR & LANDSCAPING ---
+  {
+    id: 'out-tree',
+    category: 'outdoor',
+    name: 'Árvore / Copa Verde',
+    sizeMm: [1600, 3200, 1600],
+    defaultMaterial: 'plaster-white',
+    customColorHex: '#2F6F4E',
+    shapeType: 'cone',
+    description: 'Elemento paisagístico cônico para jardins e fachadas.',
+  },
+  {
+    id: 'out-lawn',
+    category: 'outdoor',
+    name: 'Gramado / Jardim',
+    sizeMm: [6000, 40, 4500],
+    defaultMaterial: 'plaster-white',
+    customColorHex: '#4E7D4B',
+    description: 'Base verde para áreas externas, quintais e mansões.',
+  },
+  {
+    id: 'out-deck',
+    category: 'outdoor',
+    name: 'Deck Madeira Ripado',
+    sizeMm: [4000, 80, 2600],
+    defaultMaterial: 'oak-wood',
+    description: 'Deck de madeira natural para área de piscina ou varanda.',
+  },
+  {
+    id: 'out-wall-fence',
+    category: 'outdoor',
+    name: 'Muro Perimetral',
+    sizeMm: [5000, 2200, 180],
+    defaultMaterial: 'concrete',
+    description: 'Muro externo em concreto aparente para terrenos.',
+  },
+  {
+    id: 'out-arch-portal',
+    category: 'outdoor',
+    name: 'Portal em Arco',
+    sizeMm: [2400, 2800, 300],
+    defaultMaterial: 'travertine-marble',
+    shapeType: 'arch',
+    description: 'Arco arquitetônico vazado com vão curvo real.',
+  },
+
+  // --- DECOR & INTERIORS ---
+  {
+    id: 'dec-stairs',
+    category: 'decor',
+    name: 'Escada Reta 3D',
+    sizeMm: [1100, 2800, 3200],
+    defaultMaterial: 'concrete',
+    shapeType: 'stairs',
+    description: 'Escada monolítica escalável com degraus reais.',
+  },
+  {
+    id: 'dec-bed',
+    category: 'decor',
+    name: 'Cama Casal Queen',
+    sizeMm: [1680, 560, 2080],
+    defaultMaterial: 'plaster-white',
+    customColorHex: '#E8E3DC',
+    description: 'Base + colchão Queen pronta para quartos e suítes.',
+  },
+  {
+    id: 'dec-chair',
+    category: 'decor',
+    name: 'Poltrona Design',
+    sizeMm: [780, 820, 760],
+    defaultMaterial: 'oak-wood',
+    customColorHex: '#C2A88B',
+    shapeType: 'capsule',
+    description: 'Poltrona orgânica arredondada para salas e escritórios.',
+  },
+  {
+    id: 'dec-tv-panel',
+    category: 'decor',
+    name: 'Painel TV / Quadro',
+    sizeMm: [2200, 1300, 45],
+    defaultMaterial: 'mdf-graphite',
+    description: 'Painel perfeito para aplicar sua própria foto/textura.',
+  },
+  {
+    id: 'dec-rug',
+    category: 'decor',
+    name: 'Tapete Sala',
+    sizeMm: [2800, 18, 2000],
+    defaultMaterial: 'plaster-white',
+    customColorHex: '#D6CFC4',
+    description: 'Tapete retangular personalizável com cor ou estampa.',
+  },
+  {
+    id: 'dec-pendant',
+    category: 'decor',
+    name: 'Luminária Pendente',
+    sizeMm: [420, 340, 420],
+    defaultMaterial: 'brushed-brass',
+    customColorHex: '#D4AF37',
+    shapeType: 'cone',
+    description: 'Pendente cônico dourado para mesas e ilhas gourmet.',
+  },
 ];
 
 export function createCatalogElement(
@@ -143,7 +259,11 @@ export function createCatalogElement(
           ? 760
           : presetId === 'furn-shelf'
             ? 1450
-            : h / 2;
+            : presetId === 'dec-tv-panel'
+              ? 1450
+              : presetId === 'dec-pendant'
+                ? 2250
+                : h / 2;
 
   return {
     id: `cat-${presetId}-${Date.now()}-${index}`,
@@ -153,6 +273,8 @@ export function createCatalogElement(
     sizeMm: [w, h, d],
     rotationRad: [0, 0, 0],
     material: spec.defaultMaterial,
+    customColorHex: spec.customColorHex,
+    shapeType: spec.shapeType ?? 'box',
     profileType: 'solid-box',
     hollowProfile: false,
     wallThicknessMm: Math.min(w, h, d),

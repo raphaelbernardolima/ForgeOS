@@ -218,4 +218,38 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().zoomExtents();
     expect(useStudioStore.getState().pendingCameraTarget).not.toBeNull();
   });
+
+  it('supports DisplayUnit switching, Circle tool (C), new 3D shapes, and custom photo texture sync across Components', () => {
+    useStudioStore.getState().setDisplayUnit('m');
+    expect(useStudioStore.getState().displayUnit).toBe('m');
+    useStudioStore.getState().setDisplayUnit('cm');
+    expect(useStudioStore.getState().displayUnit).toBe('cm');
+
+    // Interactive Circle Tool (C)
+    useStudioStore.getState().addDrawnCircle([500, 0, 500], 750, 200);
+    const circle = useStudioStore.getState().customElements[0];
+    expect(circle.shapeType).toBe('cylinder');
+    expect(circle.sizeMm).toEqual([1500, 200, 1500]);
+
+    // New Universal Primitives (arch & stairs)
+    useStudioStore.getState().addPrimitiveShape('arch');
+    useStudioStore.getState().addPrimitiveShape('stairs');
+    expect(useStudioStore.getState().customElements[1].shapeType).toBe('arch');
+    expect(useStudioStore.getState().customElements[2].shapeType).toBe('stairs');
+
+    // Custom photo texture sync across Component instances
+    useStudioStore.getState().setSelectedId(circle.id);
+    useStudioStore.getState().makeComponentFromSelected();
+    useStudioStore.getState().instantiateComponent();
+    useStudioStore
+      .getState()
+      .setElementCustomTexture(circle.id, 'data:image/png;base64,iVBORw0KGgo=', 3);
+
+    const updatedA = useStudioStore.getState().customElements[0];
+    const updatedB = useStudioStore.getState().customElements[3];
+    expect(updatedA.customTextureUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(updatedA.textureRepeat).toBe(3);
+    expect(updatedB.customTextureUrl).toBe('data:image/png;base64,iVBORw0KGgo=');
+    expect(updatedB.textureRepeat).toBe(3);
+  });
 });

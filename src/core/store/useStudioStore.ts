@@ -19,6 +19,7 @@ import {
   type CadShapeType,
   type CadTemplateId,
   type CatalogPresetId,
+  type DisplayUnit,
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
@@ -32,6 +33,7 @@ export type StudioTool =
   | 'draw'
   | 'wall'
   | 'rect'
+  | 'circle'
   | 'polygon'
   | 'paint'
   | 'eyedropper'
@@ -89,6 +91,7 @@ export interface StudioState {
   selectedId: string | null;
   selectedIds: string[];
   snapMm: number;
+  displayUnit: DisplayUnit;
   showDimensions: boolean;
   showGrid: boolean;
   showScaleFigure: boolean;
@@ -129,6 +132,7 @@ export interface StudioState {
   groupSelectedElements: () => void;
   ungroupSelectedElements: () => void;
   setSnapMm: (mm: number) => void;
+  setDisplayUnit: (unit: DisplayUnit) => void;
   toggleDimensions: () => void;
   toggleGrid: () => void;
   toggleScaleFigure: () => void;
@@ -177,8 +181,18 @@ export interface StudioState {
     cornerBMm: [number, number, number],
     heightMm?: number,
   ) => void;
+  addDrawnCircle: (
+    centerMm: [number, number, number],
+    radiusMm: number,
+    heightMm?: number,
+  ) => void;
   addArchitecturalLight: () => void;
   paintElement: (id: string, hex?: string, finish?: SurfaceFinish) => void;
+  setElementCustomTexture: (
+    id: string,
+    dataUrl: string | undefined,
+    repeat?: number,
+  ) => void;
   sampleColorFromElement: (id: string) => string | null;
   clearElementCustomColor: (id: string) => void;
   alignSelectedToFloor: () => void;
@@ -239,6 +253,8 @@ function persistSnapshot(snapshot: StudioSnapshot): void {
 }
 
 const initial = loadInitialSnapshot();
+const UNIT_STORAGE_KEY = 'forgeos:display-unit';
+const initialDisplayUnit = localStorageRepository.load<DisplayUnit>(UNIT_STORAGE_KEY, 'mm');
 
 export const useStudioStore = create<StudioState>((set, get) => {
   const pushHistory = (): { past: StudioSnapshot[]; future: StudioSnapshot[] } => {
@@ -310,6 +326,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedId: null,
     selectedIds: [],
     snapMm: 50,
+    displayUnit: initialDisplayUnit,
     showDimensions: true,
     showGrid: true,
     showScaleFigure: true,
@@ -414,6 +431,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
     setSnapMm: (snapMm) => set({ snapMm }),
+    setDisplayUnit: (displayUnit) => {
+      localStorageRepository.save(UNIT_STORAGE_KEY, displayUnit);
+      set({ displayUnit });
+    },
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleScaleFigure: () => set((s) => ({ showScaleFigure: !s.showScaleFigure })),
@@ -821,6 +842,36 @@ export const useStudioStore = create<StudioState>((set, get) => {
           y: 100,
           mat: config.material,
         },
+        arch: {
+          name: `Arco Arquitetônico #${idx}`,
+          size: [2200, 2600, 280],
+          y: 1300,
+          mat: 'travertine-marble',
+        },
+        torus: {
+          name: `Anel / Aro 3D #${idx}`,
+          size: [1200, 1200, 220],
+          y: 600,
+          mat: 'brushed-brass',
+        },
+        cone: {
+          name: `Cone / Cúpula #${idx}`,
+          size: [1400, 1800, 1400],
+          y: 900,
+          mat: 'terracotta-brick',
+        },
+        stairs: {
+          name: `Escada Reta #${idx}`,
+          size: [1100, 2800, 3200],
+          y: 1400,
+          mat: 'concrete',
+        },
+        capsule: {
+          name: `Cápsula Orgânica #${idx}`,
+          size: [600, 1400, 600],
+          y: 700,
+          mat: 'plaster-white',
+        },
       };
 
       const d = defaults[shape];
@@ -872,6 +923,67 @@ export const useStudioStore = create<StudioState>((set, get) => {
         config: pool.config,
         parametricElements: pool.parametricElements,
         customElements: nextCustom,
+      });
+    },
+
+    setElementCustomTexture: (id, dataUrl, repeat) => {
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+
+      const targetCompId = pool.customElements[idx].componentId;
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el, i) =>
+        i === idx || (targetCompId && el.componentId === targetCompId)
+          ? {
+              ...el,
+              customTextureUrl: dataUrl,
+              textureRepeat: repeat ?? el.textureRepeat ?? 1,
+            }
+          : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    addDrawnCircle: (centerMm, radiusMm, heightMm = 200) => {
+      const safeRadius = Math.max(50, Math.round(radiusMm));
+      const diameter = safeRadius * 2;
+      const h = Math.max(20, Math.round(heightMm));
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const idx = customElements.length + 1;
+
+      const newEl: CadElement3D = {
+        id: `custom-circle-${Date.now()}-${idx}`,
+        name: `Círculo / Cilindro 3D #${idx}`,
+        layer: 'custom',
+        positionMm: [Math.round(centerMm[0]), Math.round(h / 2), Math.round(centerMm[2])],
+        sizeMm: [diameter, h, diameter],
+        rotationRad: [0, 0, 0],
+        material: config.material,
+        shapeType: 'cylinder',
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: h,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        selectedIds: [newEl.id],
+        drawStartPointMm: null,
       });
     },
 

@@ -6,6 +6,7 @@ import {
   BrickWall,
   Camera,
   ChevronDown,
+  Circle,
   Columns3,
   Download,
   FileSpreadsheet,
@@ -28,12 +29,14 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  DISPLAY_UNITS,
   METAL_PROFILE_LIST,
   SHOWROOM_TEMPLATES,
   exportCutListCsv,
   exportElementsToDxf,
   exportElementsToStl,
   exportObject3DToGlb,
+  formatLength,
   type MetalProfileType,
 } from '@/engine';
 import { useStudioStore, type StudioTool } from '@/core/store/useStudioStore';
@@ -122,6 +125,7 @@ export const CadStudioWorkspace: React.FC = () => {
     activeTool,
     activeProfileType,
     snapMm,
+    displayUnit,
     cinemaMode,
     selectedId,
     past,
@@ -129,6 +133,7 @@ export const CadStudioWorkspace: React.FC = () => {
     setTool,
     setActiveProfileType,
     setSelectedId,
+    setDisplayUnit,
     groupSelectedElements,
     ungroupSelectedElements,
     focusSelectedElement,
@@ -221,6 +226,7 @@ export const CadStudioWorkspace: React.FC = () => {
         l: 'draw',
         w: 'wall',
         r: 'rect',
+        c: 'circle',
         g: 'polygon',
         k: 'paint',
         i: 'eyedropper',
@@ -663,6 +669,15 @@ export const CadStudioWorkspace: React.FC = () => {
               </FloatingToolButton>
 
               <FloatingToolButton
+                active={activeTool === 'circle'}
+                label="Desenhar Círculo / Cilindro 3D"
+                shortcut="C"
+                onClick={() => setTool('circle')}
+              >
+                <Circle className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
                 active={activeTool === 'polygon'}
                 label="Polígono 2D Livre → 3D"
                 shortcut="G"
@@ -803,6 +818,7 @@ export const CadStudioWorkspace: React.FC = () => {
                   { id: 'wall', icon: <BrickWall className="h-4 w-4" />, label: 'Parede' },
                   { id: 'draw', icon: <Pencil className="h-4 w-4" />, label: 'Perfil' },
                   { id: 'rect', icon: <Square className="h-4 w-4" />, label: 'Retângulo' },
+                  { id: 'circle', icon: <Circle className="h-4 w-4" />, label: 'Círculo' },
                   { id: 'polygon', icon: <Pentagon className="h-4 w-4" />, label: 'Polígono' },
                   { id: 'paint', icon: <PaintBucket className="h-4 w-4" />, label: 'Pintar' },
                   { id: 'move', icon: <Move className="h-4 w-4" />, label: 'Mover' },
@@ -847,18 +863,20 @@ export const CadStudioWorkspace: React.FC = () => {
         )}
       </div>
 
-      {/* Subtle SketchUp Pro Dynamic Status Hint Bar (24px) */}
+      {/* Subtle SketchUp Pro Dynamic Status Hint Bar + Universal Unit Switcher (mm | cm | m) */}
       {!cinemaMode && (
-        <footer className="hidden h-6 shrink-0 items-center justify-between border-t border-slate-200/90 bg-white px-4 font-mono text-[10px] text-slate-500 sm:flex">
-          <span className="truncate">
+        <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-slate-200/90 bg-white px-3 font-mono text-[10px] text-slate-500 sm:px-4">
+          <span className="hidden truncate sm:inline">
             {activeTool === 'select' &&
               'Selecionar (V) · Clique: selecionar · Shift+Click: multi · Botão Direito: menu 3D · F: focar · Shift+Z: enquadrar tudo'}
             {(activeTool === 'draw' || activeTool === 'wall') &&
-              'Desenho 3D · Snap magnético ativo (140mm) · Setas → / ← travam eixo X / Z · Digite mm no VCB + Enter · Esc cancela'}
+              'Desenho 3D · Snap magnético ativo (140mm) · Setas → / ← travam eixo X / Z · Digite 3.5m ou 80cm no VCB · Esc cancela'}
             {activeTool === 'rect' &&
               'Retângulo 3D (R) · 2 cliques no piso para criar laje/bloco · Snap magnético em vértices · Esc cancela'}
+            {activeTool === 'circle' &&
+              'Círculo 3D (C) · 1º clique: centro · 2º clique: raio (ou digite ex: 1.5m no VCB + Enter) · Esc cancela'}
             {activeTool === 'polygon' &&
-              'Polígono 2D → 3D (G) · Clique nos vértices e feche no ponto inicial (ou pressione Enter) para extrudar'}
+              'Polígono 2D → 3D (G) · Clique nos vértices e feche no ponto inicial para extrudar em 3D'}
             {activeTool === 'paint' &&
               'Balde de Tinta (K) · Clique em qualquer peça 3D para aplicar a cor/acabamento selecionado'}
             {activeTool === 'eyedropper' &&
@@ -870,11 +888,40 @@ export const CadStudioWorkspace: React.FC = () => {
             {activeTool === 'rotate' &&
               'Rotacionar (Q) · Arraste os anéis do Gizmo 3D (snap 15°) · Botão Direito para +90° rápido'}
             {activeTool === 'measure' &&
-              'Trena 3D (T) · Clique em 2 pontos com snap magnético para medir distância exata em milímetros'}
+              'Trena 3D (T) · Clique em 2 pontos com snap magnético para medir distância exata'}
           </span>
-          <span className="ml-4 shrink-0 text-slate-400">
-            Grid {snapMm}mm · ? Atalhos
-          </span>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2.5">
+            <span className="hidden text-slate-400 md:inline">
+              Grid {formatLength(snapMm, displayUnit)}
+            </span>
+            {/* Universal Unit Toggle (mm | cm | m) */}
+            <div
+              role="group"
+              aria-label="Unidade de Medida"
+              className="flex items-center rounded-md border border-slate-200 bg-slate-100 p-0.5"
+            >
+              {DISPLAY_UNITS.map((u) => (
+                <button
+                  key={u.id}
+                  type="button"
+                  onClick={() => {
+                    setDisplayUnit(u.id);
+                    flashToast(`Unidade alterada para ${u.name} (${u.label})`);
+                  }}
+                  title={`Exibir e digitar medidas em ${u.name}`}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition-all ${
+                    displayUnit === u.id
+                      ? 'bg-[#0F3D3E] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {u.label}
+                </button>
+              ))}
+            </div>
+            <span className="hidden text-slate-400 sm:inline">? Atalhos</span>
+          </div>
         </footer>
       )}
 
@@ -898,6 +945,7 @@ export const CadStudioWorkspace: React.FC = () => {
         onClose={() => setBlueprintOpen(false)}
         config={config}
         elements={getVisibleElements()}
+        displayUnit={displayUnit}
       />
 
       <ShowroomModal

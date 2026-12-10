@@ -3,8 +3,10 @@ import { FileText, Printer, X } from 'lucide-react';
 import {
   CAD_MATERIALS,
   computeEngineeringSummary3D,
+  formatLength,
   optimizeCutPlan,
   type CadElement3D,
+  type DisplayUnit,
   type ParametricModelConfig,
 } from '@/engine';
 import { formatCurrencyBRL, formatLinearMeters, formatWeightKg } from '@/core/utils/formatters';
@@ -14,6 +16,7 @@ interface TechnicalBlueprintModalProps {
   onClose: () => void;
   config: ParametricModelConfig;
   elements: CadElement3D[];
+  displayUnit?: DisplayUnit;
 }
 
 export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = ({
@@ -21,6 +24,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
   onClose,
   config,
   elements,
+  displayUnit = 'mm',
 }) => {
   const visible = useMemo(() => elements.filter((e) => e.visible), [elements]);
   const summary = useMemo(() => computeEngineeringSummary3D(visible), [visible]);
@@ -105,7 +109,14 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                 </h1>
               </div>
               <div className="text-right font-mono text-[11px] text-slate-600">
-                <p>UNIDADE: MILÍMETROS (mm)</p>
+                <p>
+                  UNIDADE:{' '}
+                  {displayUnit === 'm'
+                    ? 'METROS (m)'
+                    : displayUnit === 'cm'
+                      ? 'CENTÍMETROS (cm)'
+                      : 'MILÍMETROS (mm)'}
+                </p>
                 <p>DATA: {new Date().toLocaleDateString('pt-BR')}</p>
               </div>
             </div>
@@ -115,8 +126,8 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
               {/* Vista 1: Front Elevation (XY) */}
               <div className="border border-slate-300 bg-[#F8FAFC] p-2.5">
                 <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  1. VISTA FRONTAL ORTOGRÁFICA (ELEVAÇÃO XY) · {Math.round(spanX)} ×{' '}
-                  {Math.round(spanY)} mm
+                  1. VISTA FRONTAL ORTOGRÁFICA (ELEVAÇÃO XY) · {formatLength(spanX, displayUnit)} ×{' '}
+                  {formatLength(spanY, displayUnit)}
                 </p>
                 <svg
                   viewBox={`0 0 ${viewW} ${viewH}`}
@@ -174,7 +185,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                     fontFamily="JetBrains Mono, monospace"
                     fontWeight="700"
                   >
-                    L = {Math.round(spanX)} mm
+                    L = {formatLength(spanX, displayUnit)}
                   </text>
 
                   {/* Height Dimension Label */}
@@ -186,7 +197,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                     fontFamily="JetBrains Mono, monospace"
                     fontWeight="700"
                   >
-                    H = {Math.round(spanY)} mm
+                    H = {formatLength(spanY, displayUnit)}
                   </text>
                 </svg>
               </div>
@@ -196,7 +207,8 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                 {/* Vista 2: Planta Baixa (XZ) */}
                 <div className="border border-slate-300 bg-[#F8FAFC] p-2.5">
                   <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    2. PLANTA BAIXA (TOPO XZ) · {Math.round(spanX)} × {Math.round(spanZ)} mm
+                    2. PLANTA BAIXA (TOPO XZ) · {formatLength(spanX, displayUnit)} ×{' '}
+                    {formatLength(spanZ, displayUnit)}
                   </p>
                   <svg
                     viewBox={`0 0 ${planW} ${planH}`}
@@ -232,7 +244,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                       fontFamily="JetBrains Mono, monospace"
                       fontWeight="700"
                     >
-                      P = {Math.round(spanZ)} mm
+                      P = {formatLength(spanZ, displayUnit)}
                     </text>
                   </svg>
                 </div>
@@ -240,7 +252,8 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                 {/* Vista 3: Elevação Lateral (ZY) */}
                 <div className="border border-slate-300 bg-[#F8FAFC] p-2.5">
                   <p className="mb-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                    3. ELEVAÇÃO LATERAL (ZY) · {Math.round(spanZ)} × {Math.round(spanY)} mm
+                    3. ELEVAÇÃO LATERAL (ZY) · {formatLength(spanZ, displayUnit)} ×{' '}
+                    {formatLength(spanY, displayUnit)}
                   </p>
                   <svg
                     viewBox={`0 0 ${sideW} ${sideH}`}
@@ -285,7 +298,7 @@ export const TechnicalBlueprintModal: React.FC<TechnicalBlueprintModalProps> = (
                       fontFamily="JetBrains Mono, monospace"
                       fontWeight="700"
                     >
-                      P = {Math.round(spanZ)} mm
+                      P = {formatLength(spanZ, displayUnit)}
                     </text>
                   </svg>
                 </div>

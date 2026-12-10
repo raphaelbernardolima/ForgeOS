@@ -1,29 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
+  ArrowDownToLine,
   Box,
+  Circle,
   Copy,
+  Cylinder,
   Eye,
   EyeOff,
   FileText,
   Grid2x2,
   Layers,
   Lock,
-  Maximize2,
-  Move,
+  PaintBucket,
+  RotateCw,
   Ruler,
   Scale,
   Scissors,
   ShieldCheck,
   Sliders,
   Trash2,
+  Triangle,
   Unlock,
 } from 'lucide-react';
 import {
   ARCHITECTURAL_CATALOG,
+  CAD_MATERIALS,
   CAD_MATERIAL_LIST,
   MATERIAL_CATEGORIES,
   METAL_PROFILE_LIST,
@@ -39,6 +40,7 @@ import {
 } from '@/engine';
 import { useStudioStore } from '@/core/store/useStudioStore';
 import { formatCurrencyBRL, formatLinearMeters, formatWeightKg } from '@/core/utils/formatters';
+import { SmartColorPicker } from './SmartColorPicker';
 
 const LAYER_LABELS: { id: SceneLayerId; label: string }[] = [
   { id: 'frame', label: 'Estrutura Principal' },
@@ -72,22 +74,29 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     parametricElements,
     customElements,
     hiddenLayers,
+    activeTool,
+    activePaintColorHex,
+    activePaintFinish,
     selectedId,
-    snapMm,
     setSelectedId,
+    setActivePaint,
     setRenderMode,
     updateConfig,
     setMaterial,
     toggleLayerVisibility,
     addCatalogPreset,
+    addPrimitiveShape,
+    paintElement,
+    clearElementCustomColor,
+    alignSelectedToFloor,
+    transformElement,
     duplicateSelectedElement,
     arraySelectedElement,
     mirrorSelectedElement,
     setElementMaterial,
     setElementProfile,
     toggleElementLock,
-    nudgeSelectedElement,
-    extrudeSelectedElement,
+    renameElement,
     deleteSelectedElement,
   } = useStudioStore();
 
@@ -142,215 +151,272 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
 
       {/* Scrollable Body */}
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-        {/* Contextual Selected Element Card */}
+        {/* Paint Bucket Active Card */}
+        {activeTool === 'paint' && (
+          <section className="rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/50 p-3.5">
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#0F3D3E]">
+              <PaintBucket className="h-4 w-4" />
+              Balde de Tinta Ativo — Clique nas Peças 3D
+            </div>
+            <SmartColorPicker
+              colorHex={activePaintColorHex}
+              finish={activePaintFinish}
+              onApply={(hex, finish) => setActivePaint(hex, finish)}
+            />
+          </section>
+        )}
+
+        {/* Full SketchUp Direct Transform & Color Card (Works on 100% of Scene Elements!) */}
         {selectedElement && (
-          <section className="rounded-xl border border-[#0F3D3E]/25 bg-[#0F3D3E]/[0.04] p-3.5">
+          <section className="space-y-3 rounded-xl border border-[#0F3D3E]/25 bg-[#0F3D3E]/[0.04] p-3.5">
             <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <span className="inline-flex items-center rounded-full bg-[#0F3D3E]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0F3D3E]">
-                  Selecionada · {formatWeightKg(computeElementMassKg(selectedElement))}
+                  Editável · {formatWeightKg(computeElementMassKg(selectedElement))}
                 </span>
-                <p className="mt-1 truncate text-sm font-bold text-slate-900">
-                  {selectedElement.name}
-                </p>
+                <input
+                  type="text"
+                  value={selectedElement.name}
+                  onChange={(e) => renameElement(selectedElement.id, e.target.value)}
+                  className="mt-1 w-full rounded-md bg-transparent text-sm font-bold text-slate-900 outline-none focus:bg-white focus:px-1.5"
+                />
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={duplicateSelectedElement}
-                  title="Duplicar como peça livre (Ctrl+D)"
+                  title="Duplicar (Ctrl+D)"
                   className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   <Copy className="h-3.5 w-3.5" />
                 </button>
-                {!selectedElement.isParametric && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => toggleElementLock(selectedElement.id)}
-                      title={selectedElement.locked ? 'Destravar' : 'Travar'}
-                      className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs hover:border-[#0F3D3E]"
-                    >
-                      {selectedElement.locked ? (
-                        <Lock className="h-3.5 w-3.5 text-amber-600" />
-                      ) : (
-                        <Unlock className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={deleteSelectedElement}
-                      title="Excluir (Del)"
-                      className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 shadow-2xs hover:bg-red-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="mt-2.5 grid grid-cols-3 gap-1.5 font-mono text-[11px] text-slate-700">
-              <div className="rounded-lg bg-white px-2 py-1 text-center shadow-2xs">
-                <span className="text-slate-400">L </span>
-                {Math.round(selectedElement.sizeMm[0])}
-              </div>
-              <div className="rounded-lg bg-white px-2 py-1 text-center shadow-2xs">
-                <span className="text-slate-400">H </span>
-                {Math.round(selectedElement.sizeMm[1])}
-              </div>
-              <div className="rounded-lg bg-white px-2 py-1 text-center shadow-2xs">
-                <span className="text-slate-400">P </span>
-                {Math.round(selectedElement.sizeMm[2])}
-              </div>
-            </div>
-
-            {selectedElement.isParametric ? (
-              <p className="mt-2.5 text-[11px] leading-relaxed text-slate-600">
-                Peça do conjunto paramétrico. Clique em <strong>Duplicar (Ctrl+D)</strong> para editar livremente com Gizmo 3D.
-              </p>
-            ) : (
-              <div className="mt-3 space-y-3 border-t border-[#0F3D3E]/10 pt-3">
-                {/* Per-Part Profile */}
-                <select
-                  value={selectedElement.profileType ?? 'metalon-square'}
-                  onChange={(e) =>
-                    setElementProfile(selectedElement.id, e.target.value as MetalProfileType)
-                  }
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#0F3D3E]"
+                <button
+                  type="button"
+                  onClick={() => toggleElementLock(selectedElement.id)}
+                  title={selectedElement.locked ? 'Destravar' : 'Travar'}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 shadow-2xs hover:border-[#0F3D3E]"
                 >
-                  {METAL_PROFILE_LIST.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Per-Part Material Swatches */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setElementMaterial(selectedElement.id, m.id)}
-                      className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-all ${
-                        selectedElement.material === m.id
-                          ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                      }`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
-                        style={{ backgroundColor: m.colorHex }}
-                      />
-                      <span className="truncate">{m.shortLabel}</span>
-                    </button>
-                  ))}
-                </div>
-
-                {/* Precision Move & Extrude */}
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      <Move className="h-3 w-3" /> Mover ({snapMm}mm)
-                    </p>
-                    <div className="grid grid-cols-4 gap-1">
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedElement(0, -snapMm)}
-                        className="flex justify-center rounded-md border border-slate-200 bg-white py-1 text-slate-600 hover:border-[#0F3D3E]"
-                      >
-                        <ArrowLeft className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedElement(0, snapMm)}
-                        className="flex justify-center rounded-md border border-slate-200 bg-white py-1 text-slate-600 hover:border-[#0F3D3E]"
-                      >
-                        <ArrowRight className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedElement(1, snapMm)}
-                        className="flex justify-center rounded-md border border-slate-200 bg-white py-1 text-slate-600 hover:border-[#0F3D3E]"
-                      >
-                        <ArrowUp className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => nudgeSelectedElement(1, -snapMm)}
-                        className="flex justify-center rounded-md border border-slate-200 bg-white py-1 text-slate-600 hover:border-[#0F3D3E]"
-                      >
-                        <ArrowDown className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                      <Maximize2 className="h-3 w-3" /> Extrudar
-                    </p>
-                    <div className="grid grid-cols-3 gap-1 font-mono text-[10px]">
-                      <button
-                        type="button"
-                        onClick={() => extrudeSelectedElement(0, snapMm)}
-                        className="rounded-md border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
-                      >
-                        +L
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => extrudeSelectedElement(1, snapMm)}
-                        className="rounded-md border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
-                      >
-                        +H
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => extrudeSelectedElement(2, snapMm)}
-                        className="rounded-md border border-slate-200 bg-white py-1 font-semibold text-slate-700 hover:border-[#0F3D3E]"
-                      >
-                        +P
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Array Linear & Mirror */}
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={arrayCount}
-                    onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-11 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
-                  />
-                  <span className="text-xs text-slate-400">×</span>
-                  <input
-                    type="number"
-                    min={20}
-                    step={10}
-                    value={arraySpacingMm}
-                    onChange={(e) => setArraySpacingMm(Math.max(20, Number(e.target.value) || 100))}
-                    className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
-                    className="flex-1 rounded-lg bg-[#0F3D3E] py-1.5 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
-                  >
-                    Array
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => mirrorSelectedElement('x')}
-                    className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
-                  >
-                    Esp. X
-                  </button>
-                </div>
+                  {selectedElement.locked ? (
+                    <Lock className="h-3.5 w-3.5 text-amber-600" />
+                  ) : (
+                    <Unlock className="h-3.5 w-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={deleteSelectedElement}
+                  title="Excluir (Del)"
+                  className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 shadow-2xs hover:bg-red-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
-            )}
+            </div>
+
+            {/* Direct Numeric Size (L / H / P in mm) */}
+            <div>
+              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Tamanho (mm)
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['L', 'H', 'P'] as const).map((label, axis) => (
+                  <label
+                    key={label}
+                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                  >
+                    <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
+                      {label}
+                    </span>
+                    <input
+                      type="number"
+                      min={10}
+                      step={50}
+                      value={Math.round(selectedElement.sizeMm[axis])}
+                      onChange={(e) => {
+                        const next: [number, number, number] = [...selectedElement.sizeMm];
+                        next[axis] = Math.max(10, Number(e.target.value) || 10);
+                        transformElement(selectedElement.id, { sizeMm: next });
+                      }}
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Direct Numeric Position (X / Y / Z in mm) + Align to Floor */}
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Posição (mm)
+                </span>
+                <button
+                  type="button"
+                  onClick={alignSelectedToFloor}
+                  className="flex items-center gap-1 text-[10px] font-semibold text-[#0F3D3E] hover:underline"
+                >
+                  <ArrowDownToLine className="h-3 w-3" />
+                  Apoiar no Piso
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['X', 'Y', 'Z'] as const).map((label, axis) => (
+                  <label
+                    key={label}
+                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                  >
+                    <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
+                      {label}
+                    </span>
+                    <input
+                      type="number"
+                      step={50}
+                      value={Math.round(selectedElement.positionMm[axis])}
+                      onChange={(e) => {
+                        const next: [number, number, number] = [...selectedElement.positionMm];
+                        next[axis] = Number(e.target.value) || 0;
+                        transformElement(selectedElement.id, { positionMm: next });
+                      }}
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Direct Numeric Rotation (degrees) + Quick +90° */}
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Rotação (°)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: [number, number, number] = [...selectedElement.rotationRad];
+                    next[1] += Math.PI / 2;
+                    transformElement(selectedElement.id, { rotationRad: next });
+                  }}
+                  className="flex items-center gap-1 text-[10px] font-semibold text-[#0F3D3E] hover:underline"
+                >
+                  <RotateCw className="h-3 w-3" />
+                  +90° Y
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['RX', 'RY', 'RZ'] as const).map((label, axis) => (
+                  <label
+                    key={label}
+                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                  >
+                    <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
+                      {label}
+                    </span>
+                    <input
+                      type="number"
+                      step={15}
+                      value={Math.round((selectedElement.rotationRad[axis] * 180) / Math.PI)}
+                      onChange={(e) => {
+                        const deg = Number(e.target.value) || 0;
+                        const next: [number, number, number] = [...selectedElement.rotationRad];
+                        next[axis] = (deg * Math.PI) / 180;
+                        transformElement(selectedElement.id, { rotationRad: next });
+                      }}
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Smart Color Picker (PT-BR names + #HEX + PBR Finish) */}
+            <div className="border-t border-[#0F3D3E]/10 pt-3">
+              <SmartColorPicker
+                colorHex={
+                  selectedElement.customColorHex ?? CAD_MATERIALS[selectedElement.material].colorHex
+                }
+                finish={selectedElement.surfaceFinish ?? 'satin'}
+                onApply={(hex, finish) => paintElement(selectedElement.id, hex, finish)}
+                onResetTexture={
+                  selectedElement.customColorHex
+                    ? () => clearElementCustomColor(selectedElement.id)
+                    : undefined
+                }
+              />
+            </div>
+
+            {/* Per-Part Profile & PBR Material */}
+            <div className="space-y-2 border-t border-[#0F3D3E]/10 pt-3">
+              <select
+                value={selectedElement.profileType ?? 'metalon-square'}
+                onChange={(e) =>
+                  setElementProfile(selectedElement.id, e.target.value as MetalProfileType)
+                }
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#0F3D3E]"
+              >
+                {METAL_PROFILE_LIST.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Perfil: {p.label}
+                  </option>
+                ))}
+              </select>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setElementMaterial(selectedElement.id, m.id)}
+                    className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-all ${
+                      selectedElement.material === m.id && !selectedElement.customColorHex
+                        ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full border border-black/15"
+                      style={{ backgroundColor: m.colorHex }}
+                    />
+                    <span className="truncate">{m.shortLabel}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Array Linear & Mirror */}
+            <div className="flex items-center gap-1.5 border-t border-[#0F3D3E]/10 pt-2.5">
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={arrayCount}
+                onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
+                className="w-11 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
+              />
+              <span className="text-xs text-slate-400">×</span>
+              <input
+                type="number"
+                min={20}
+                step={10}
+                value={arraySpacingMm}
+                onChange={(e) => setArraySpacingMm(Math.max(20, Number(e.target.value) || 100))}
+                className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
+              />
+              <button
+                type="button"
+                onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
+                className="flex-1 rounded-lg bg-[#0F3D3E] py-1.5 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+              >
+                Array
+              </button>
+              <button
+                type="button"
+                onClick={() => mirrorSelectedElement('x')}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-[#0F3D3E]"
+              >
+                Esp. X
+              </button>
+            </div>
           </section>
         )}
 
@@ -496,9 +562,42 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
           </>
         )}
 
-        {/* TAB 2: CONSTRUIR DO ZERO (CASAS, MANSÕES & MÓVEIS 1-CLIQUE) */}
+        {/* TAB 2: CONSTRUIR DO ZERO (FORMAS LIVRES + CASAS, MANSÕES & MÓVEIS 1-CLIQUE) */}
         {tab === 'build' && (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
+            {/* Freeform 3D Shapes (SketchUp Primitives) */}
+            <div>
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Formas Livres 3D
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('cylinder')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2.5 text-[11px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Cylinder className="h-4 w-4 text-[#0F3D3E]" />
+                  Cilindro
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('wedge')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2.5 text-[11px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Triangle className="h-4 w-4 text-[#0F3D3E]" />
+                  Telhado
+                </button>
+                <button
+                  type="button"
+                  onClick={() => addPrimitiveShape('sphere')}
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2.5 text-[11px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  <Circle className="h-4 w-4 text-[#0F3D3E]" />
+                  Esfera
+                </button>
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 rounded-xl bg-slate-100 p-1">
               <button
                 type="button"

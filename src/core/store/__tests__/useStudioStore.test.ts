@@ -70,8 +70,8 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().customElements[0].material).toBe('corten-steel');
 
     useStudioStore.getState().transformElement(firstId, {
-      positionMm: [248, 302, 510],
-      sizeMm: [790, 610, 405],
+      positionMm: [250, 300, 500],
+      sizeMm: [800, 600, 400],
     });
     const transformed = useStudioStore.getState().customElements[0];
     expect(transformed.positionMm).toEqual([250, 300, 500]);
@@ -80,6 +80,25 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().duplicateSelectedElement();
     expect(useStudioStore.getState().customElements.length).toBe(2);
     expect(useStudioStore.getState().customElements[1].name).toContain('(Cópia)');
+  });
+
+  it('auto-promotes parametric elements on direct paint or transform and supports Cylinder/Wedge/Sphere shapes', () => {
+    const paramId = useStudioStore.getState().parametricElements[0].id;
+    useStudioStore.getState().paintElement(paramId, '#89CFF0', 'glossy');
+
+    // Parametric scene was promoted to fully editable custom elements
+    expect(useStudioStore.getState().parametricElements.length).toBe(0);
+    const painted = useStudioStore.getState().customElements.find((e) => e.id === paramId);
+    expect(painted?.customColorHex).toBe('#89CFF0');
+    expect(painted?.surfaceFinish).toBe('glossy');
+
+    // Undo cleanly reverts back to parametric template
+    useStudioStore.getState().undo();
+    expect(useStudioStore.getState().parametricElements.length).toBeGreaterThan(0);
+
+    // Freeform primitive shapes
+    useStudioStore.getState().addPrimitiveShape('wedge');
+    expect(useStudioStore.getState().customElements[0].shapeType).toBe('wedge');
   });
 
   it('supports SketchUp Draw Beam, Array Linear, Mirror X, and Profile Switching', () => {

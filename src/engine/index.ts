@@ -41,11 +41,24 @@ export {
   computeElementMassKg,
   computeEngineeringSummary3D,
   type CadElement3D,
+  type CadShapeType,
   type CadTemplateId,
   type SceneLayerId,
   type ParametricModelConfig,
   type EngineeringSummary3D,
 } from './cad3d/parametricBuilder';
+
+export {
+  NAMED_COLORS_PT,
+  SURFACE_FINISHES,
+  SURFACE_FINISH_LIST,
+  normalizeColorQuery,
+  resolveColorInput,
+  searchNamedColors,
+  type SurfaceFinish,
+  type SurfaceFinishSpec,
+  type NamedColor,
+} from './cad3d/colorResolver';
 
 export {
   exportElementsToStl,

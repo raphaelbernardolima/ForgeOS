@@ -7,6 +7,7 @@
 import type { BaseMaterial } from '@/core/types';
 import { CAD_MATERIALS } from './materials';
 import { computeProfileSectionAreaMm2, type MetalProfileType } from './profiles';
+import type { SurfaceFinish } from './colorResolver';
 import {
   buildFurnitureShelfAssembly,
   buildMezzanineAssembly,
@@ -15,6 +16,8 @@ import {
   buildRoomStudioAssembly,
   buildStairSpineAssembly,
 } from './assemblies';
+
+export type CadShapeType = 'box' | 'cylinder' | 'wedge' | 'sphere';
 
 export type CadTemplateId =
   | 'modern-mansion'
@@ -41,6 +44,12 @@ export interface CadElement3D {
   /** Euler rotation in radians [rx, ry, rz] */
   rotationRad: [number, number, number];
   material: BaseMaterial;
+  /** Optional custom hex color override (e.g., #89CFF0 from "azul bebê") */
+  customColorHex?: string;
+  /** Optional PBR surface finish when painted with a custom color */
+  surfaceFinish?: SurfaceFinish;
+  /** Geometric primitive shape (defaults to 'box' or extruded metal profile) */
+  shapeType?: CadShapeType;
   /** Real structural profile cross-section */
   profileType?: MetalProfileType;
   /** True for hollow structural metal tubes; false for solid slabs/motors */

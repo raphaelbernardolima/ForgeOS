@@ -14,16 +14,26 @@ import {
   createCatalogElement,
   parseCopilotPrompt,
   type CadElement3D,
+  type CadShapeType,
   type CadTemplateId,
   type CatalogPresetId,
   type MetalProfileType,
   type ParametricModelConfig,
   type SceneLayerId,
+  type SurfaceFinish,
 } from '@/engine';
 import type { BaseMaterial } from '@/core/types';
 import { localStorageRepository } from '@/data/repositories/localStorageRepository';
 
-export type StudioTool = 'select' | 'draw' | 'wall' | 'move' | 'extrude' | 'rotate' | 'measure';
+export type StudioTool =
+  | 'select'
+  | 'draw'
+  | 'wall'
+  | 'paint'
+  | 'move'
+  | 'extrude'
+  | 'rotate'
+  | 'measure';
 export type RenderMode = 'pbr' | 'clay' | 'stress' | 'xray' | 'wireframe';
 export type CameraPreset = 'iso' | 'front' | 'top' | 'right';
 export type AppSurfaceMode = 'studio' | 'erp';
@@ -47,6 +57,8 @@ export interface StudioState {
   // Interactive CAD tools & viewport state
   activeTool: StudioTool;
   activeProfileType: MetalProfileType;
+  activePaintColorHex: string;
+  activePaintFinish: SurfaceFinish;
   renderMode: RenderMode;
   cameraPreset: CameraPreset;
   cameraRevision: number;
@@ -75,6 +87,7 @@ export interface StudioState {
   // Tool & Viewport Actions
   setTool: (tool: StudioTool) => void;
   setActiveProfileType: (profile: MetalProfileType) => void;
+  setActivePaint: (hex: string, finish?: SurfaceFinish) => void;
   setRenderMode: (mode: RenderMode) => void;
   setCameraPreset: (preset: CameraPreset) => void;
   setSelectedId: (id: string | null) => void;
@@ -102,9 +115,14 @@ export interface StudioState {
 
   // SketchUp-style freeform modeling actions
   addFreeformElement: (kind: 'beam' | 'box', profileOverride?: MetalProfileType) => void;
+  addPrimitiveShape: (shape: CadShapeType) => void;
   addCatalogPreset: (presetId: CatalogPresetId) => void;
   addDrawnBeam: (startMm: [number, number, number], endMm: [number, number, number]) => void;
   addDrawnWall: (startMm: [number, number, number], endMm: [number, number, number]) => void;
+  paintElement: (id: string, hex?: string, finish?: SurfaceFinish) => void;
+  clearElementCustomColor: (id: string) => void;
+  alignSelectedToFloor: () => void;
+  unlockAllParametricElements: () => void;
   duplicateSelectedElement: () => void;
   arraySelectedElement: (count: number, axis: 0 | 1 | 2, spacingMm: number) => void;
   mirrorSelectedElement: (axis: 'x' | 'z') => void;
@@ -176,6 +194,30 @@ export const useStudioStore = create<StudioState>((set, get) => {
     return { past: nextPast, future: [] };
   };
 
+  /**
+   * Auto-promotes parametric template elements into fully editable freeform elements
+   * whenever the user directly edits, paints, moves, rotates, or deletes one of them.
+   */
+  const resolveEditablePool = (targetId: string) => {
+    const { config, parametricElements, customElements } = get();
+    if (customElements.some((e) => e.id === targetId)) {
+      return { config, parametricElements, customElements };
+    }
+    if (parametricElements.some((e) => e.id === targetId)) {
+      const promoted = parametricElements.map((e) => ({
+        ...e,
+        isParametric: false,
+        locked: false,
+      }));
+      return {
+        config: { ...config, template: 'blank-canvas' as CadTemplateId },
+        parametricElements: [] as CadElement3D[],
+        customElements: [...promoted, ...customElements],
+      };
+    }
+    return { config, parametricElements, customElements };
+  };
+
   return {
     surfaceMode: 'studio',
     setSurfaceMode: (surfaceMode) => set({ surfaceMode }),
@@ -193,6 +235,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     activeTool: 'select',
     activeProfileType: 'metalon-square',
+    activePaintColorHex: '#89CFF0',
+    activePaintFinish: 'satin',
     renderMode: 'pbr',
     cameraPreset: 'iso',
     cameraRevision: 0,
@@ -223,6 +267,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
           activeTool === 'draw' || activeTool === 'wall' ? s.drawStartPointMm : null,
       })),
     setActiveProfileType: (activeProfileType) => set({ activeProfileType }),
+    setActivePaint: (hex, finish) =>
+      set((s) => ({
+        activePaintColorHex: hex,
+        activePaintFinish: finish ?? s.activePaintFinish,
+      })),
     setRenderMode: (renderMode) =>
       set({ renderMode, wireframeMode: renderMode === 'wireframe' }),
     setCameraPreset: (cameraPreset) =>
@@ -422,6 +471,153 @@ export const useStudioStore = create<StudioState>((set, get) => {
         customElements: nextCustom,
         selectedId: newEl.id,
         activeTool: 'move',
+      });
+    },
+
+    addPrimitiveShape: (shape) => {
+      const history = pushHistory();
+      const { customElements, config, snapMm } = get();
+      const idx = customElements.length + 1;
+      const offsetX = snapValue(((idx % 4) - 1.5) * 400, snapMm);
+
+      const defaults: Record<
+        CadShapeType,
+        { name: string; size: [number, number, number]; y: number; mat: BaseMaterial }
+      > = {
+        box: { name: `Bloco #${idx}`, size: [800, 800, 800], y: 400, mat: config.material },
+        cylinder: {
+          name: `Coluna / Cilindro #${idx}`,
+          size: [400, 2600, 400],
+          y: 1300,
+          mat: 'concrete',
+        },
+        wedge: {
+          name: `Telhado / Rampa #${idx}`,
+          size: [3000, 900, 2200],
+          y: 450,
+          mat: 'terracotta-brick',
+        },
+        sphere: {
+          name: `Esfera / Luminária #${idx}`,
+          size: [500, 500, 500],
+          y: 2200,
+          mat: 'brushed-brass',
+        },
+      };
+
+      const d = defaults[shape];
+      const newEl: CadElement3D = {
+        id: `custom-${shape}-${Date.now()}-${idx}`,
+        name: d.name,
+        layer: 'custom',
+        positionMm: [offsetX, d.y, 700],
+        sizeMm: d.size,
+        rotationRad: [0, 0, 0],
+        material: d.mat,
+        shapeType: shape,
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: 100,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+
+      const nextCustom = [...customElements, newEl];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newEl.id,
+        activeTool: 'move',
+      });
+    },
+
+    paintElement: (id, hex, finish) => {
+      const { activePaintColorHex, activePaintFinish } = get();
+      const colorHex = hex ?? activePaintColorHex;
+      const surfFinish = finish ?? activePaintFinish;
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el, i) =>
+        i === idx ? { ...el, customColorHex: colorHex, surfaceFinish: surfFinish } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    clearElementCustomColor: (id) => {
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
+      if (idx === -1) return;
+
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el, i) =>
+        i === idx ? { ...el, customColorHex: undefined, surfaceFinish: undefined } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    alignSelectedToFloor: () => {
+      const { selectedId } = get();
+      if (!selectedId) return;
+      const pool = resolveEditablePool(selectedId);
+      const idx = pool.customElements.findIndex((e) => e.id === selectedId);
+      if (idx === -1) return;
+
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el, i) =>
+        i === idx
+          ? {
+              ...el,
+              positionMm: [el.positionMm[0], Math.round(el.sizeMm[1] / 2), el.positionMm[2]] as [
+                number,
+                number,
+                number,
+              ],
+            }
+          : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+
+    unlockAllParametricElements: () => {
+      const { parametricElements, customElements, config } = get();
+      if (parametricElements.length === 0) return;
+      const history = pushHistory();
+      const promoted = parametricElements.map((e) => ({
+        ...e,
+        isParametric: false,
+        locked: false,
+      }));
+      const nextConfig: ParametricModelConfig = { ...config, template: 'blank-canvas' };
+      const nextCustom = [...promoted, ...customElements];
+      persistSnapshot({ config: nextConfig, customElements: nextCustom });
+      set({
+        ...history,
+        config: nextConfig,
+        parametricElements: [],
+        customElements: nextCustom,
       });
     },
 
@@ -631,26 +827,26 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     transformElement: (id, patch) => {
-      const { customElements, snapMm, config } = get();
-      const idx = customElements.findIndex((e) => e.id === id);
-      if (idx === -1 || customElements[idx].locked) return;
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
+      if (idx === -1 || pool.customElements[idx].locked) return;
 
       const history = pushHistory();
-      const nextCustom = customElements.map((el, i) => {
+      const nextCustom = pool.customElements.map((el, i) => {
         if (i !== idx) return el;
         const nextSize: [number, number, number] = patch.sizeMm
           ? [
-              Math.max(20, snapValue(patch.sizeMm[0], snapMm)),
-              Math.max(20, snapValue(patch.sizeMm[1], snapMm)),
-              Math.max(20, snapValue(patch.sizeMm[2], snapMm)),
+              Math.max(10, Math.round(patch.sizeMm[0])),
+              Math.max(10, Math.round(patch.sizeMm[1])),
+              Math.max(10, Math.round(patch.sizeMm[2])),
             ]
           : el.sizeMm;
 
         const nextPos: [number, number, number] = patch.positionMm
           ? [
-              snapValue(patch.positionMm[0], snapMm),
-              Math.max(nextSize[1] / 2, snapValue(patch.positionMm[1], snapMm)),
-              snapValue(patch.positionMm[2], snapMm),
+              Math.round(patch.positionMm[0]),
+              Math.max(nextSize[1] / 2, Math.round(patch.positionMm[1])),
+              Math.round(patch.positionMm[2]),
             ]
           : el.positionMm;
 
@@ -666,30 +862,40 @@ export const useStudioStore = create<StudioState>((set, get) => {
         };
       });
 
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ ...history, customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     setElementMaterial: (id, material) => {
-      const { customElements, config } = get();
-      const idx = customElements.findIndex((e) => e.id === id);
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
       if (idx === -1) return;
 
       const history = pushHistory();
-      const nextCustom = customElements.map((el, i) =>
-        i === idx ? { ...el, material } : el,
+      const nextCustom = pool.customElements.map((el, i) =>
+        i === idx ? { ...el, material, customColorHex: undefined, surfaceFinish: undefined } : el,
       );
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ ...history, customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     setElementProfile: (id, profileType) => {
-      const { customElements, config } = get();
-      const idx = customElements.findIndex((e) => e.id === id);
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
       if (idx === -1) return;
 
       const history = pushHistory();
-      const nextCustom = customElements.map((el, i) =>
+      const nextCustom = pool.customElements.map((el, i) =>
         i === idx
           ? {
               ...el,
@@ -698,27 +904,37 @@ export const useStudioStore = create<StudioState>((set, get) => {
             }
           : el,
       );
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ ...history, customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     toggleElementLock: (id) => {
-      const { customElements, config } = get();
-      const nextCustom = customElements.map((el) =>
+      const pool = resolveEditablePool(id);
+      const nextCustom = pool.customElements.map((el) =>
         el.id === id ? { ...el, locked: !el.locked } : el,
       );
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     nudgeSelectedElement: (axis, deltaMm) => {
-      const { selectedId, customElements, snapMm, config } = get();
+      const { selectedId, snapMm } = get();
       if (!selectedId) return;
-      const idx = customElements.findIndex((e) => e.id === selectedId);
-      if (idx === -1 || customElements[idx].locked) return;
+      const pool = resolveEditablePool(selectedId);
+      const idx = pool.customElements.findIndex((e) => e.id === selectedId);
+      if (idx === -1 || pool.customElements[idx].locked) return;
 
       const history = pushHistory();
-      const nextCustom = customElements.map((el, i) => {
+      const nextCustom = pool.customElements.map((el, i) => {
         if (i !== idx) return el;
         const nextPos: [number, number, number] = [...el.positionMm];
         nextPos[axis] = snapValue(nextPos[axis] + deltaMm, snapMm);
@@ -727,18 +943,24 @@ export const useStudioStore = create<StudioState>((set, get) => {
         }
         return { ...el, positionMm: nextPos };
       });
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ ...history, customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     extrudeSelectedElement: (axis, deltaMm) => {
-      const { selectedId, customElements, snapMm, config } = get();
+      const { selectedId, snapMm } = get();
       if (!selectedId) return;
-      const idx = customElements.findIndex((e) => e.id === selectedId);
-      if (idx === -1 || customElements[idx].locked) return;
+      const pool = resolveEditablePool(selectedId);
+      const idx = pool.customElements.findIndex((e) => e.id === selectedId);
+      if (idx === -1 || pool.customElements[idx].locked) return;
 
       const history = pushHistory();
-      const nextCustom = customElements.map((el, i) => {
+      const nextCustom = pool.customElements.map((el, i) => {
         if (i !== idx) return el;
         const nextSize: [number, number, number] = [...el.sizeMm];
         const nextPos: [number, number, number] = [...el.positionMm];
@@ -750,31 +972,47 @@ export const useStudioStore = create<StudioState>((set, get) => {
         }
         return { ...el, sizeMm: nextSize, positionMm: nextPos };
       });
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ ...history, customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     deleteSelectedElement: () => {
-      const { selectedId, customElements, config } = get();
+      const { selectedId } = get();
       if (!selectedId) return;
-      const existsInCustom = customElements.some((e) => e.id === selectedId);
-      if (!existsInCustom) return;
+      const pool = resolveEditablePool(selectedId);
+      const exists = pool.customElements.some((e) => e.id === selectedId);
+      if (!exists) return;
 
       const history = pushHistory();
-      const nextCustom = customElements.filter((e) => e.id !== selectedId);
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ ...history, customElements: nextCustom, selectedId: null });
+      const nextCustom = pool.customElements.filter((e) => e.id !== selectedId);
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+        selectedId: null,
+      });
     },
 
     renameElement: (id, name) => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      const { customElements, config } = get();
-      const nextCustom = customElements.map((el) =>
+      const pool = resolveEditablePool(id);
+      const nextCustom = pool.customElements.map((el) =>
         el.id === id ? { ...el, name: trimmed } : el,
       );
-      persistSnapshot({ config, customElements: nextCustom });
-      set({ customElements: nextCustom });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
     },
 
     resetScene: () => {

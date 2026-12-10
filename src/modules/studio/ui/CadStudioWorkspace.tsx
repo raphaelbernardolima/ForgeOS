@@ -13,6 +13,7 @@ import {
   Maximize2,
   MousePointer2,
   Move,
+  PaintBucket,
   Pencil,
   Redo2,
   RotateCcw,
@@ -192,6 +193,7 @@ export const CadStudioWorkspace: React.FC = () => {
         v: 'select',
         l: 'draw',
         w: 'wall',
+        k: 'paint',
         m: 'move',
         p: 'extrude',
         s: 'extrude',
@@ -549,6 +551,15 @@ export const CadStudioWorkspace: React.FC = () => {
                 onClick={() => setTool('draw')}
               >
                 <Pencil className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
+                active={activeTool === 'paint'}
+                label="Balde de Tinta (Cor Livre)"
+                shortcut="K"
+                onClick={() => setTool('paint')}
+              >
+                <PaintBucket className="h-4 w-4" />
               </FloatingToolButton>
 
               <FloatingToolButton

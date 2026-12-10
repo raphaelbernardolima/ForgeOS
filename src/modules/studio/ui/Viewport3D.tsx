@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import {
   CAD_MATERIALS,
+  SURFACE_FINISHES,
   analyzeStructure,
   computeMeasure3D,
   getProceduralPbrTextures,
@@ -85,6 +86,21 @@ const CameraRig: React.FC<{
 
 function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null {
   return useMemo(() => {
+    if (element.shapeType === 'wedge') {
+      const [wMm, hMm, dMm] = element.sizeMm;
+      const w = wMm * MM_TO_M;
+      const h = hMm * MM_TO_M;
+      const d = dMm * MM_TO_M;
+      const shape = new THREE.Shape();
+      shape.moveTo(-w / 2, -h / 2);
+      shape.lineTo(w / 2, -h / 2);
+      shape.lineTo(0, h / 2);
+      shape.closePath();
+      const geom = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
+      geom.center();
+      return geom;
+    }
+
     const p = element.profileType;
     if (p !== 'angle-l' && p !== 'channel-u' && p !== 'i-beam') return null;
 
@@ -114,7 +130,7 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
       geom.rotateX(Math.PI / 2);
     }
     return geom;
-  }, [element.profileType, element.sizeMm, element.wallThicknessMm]);
+  }, [element.shapeType, element.profileType, element.sizeMm, element.wallThicknessMm]);
 }
 
 interface CadMeshProps {
@@ -127,8 +143,10 @@ interface CadMeshProps {
   snapMm: number;
   measureMode: boolean;
   drawMode: boolean;
+  paintMode: boolean;
   clippingPlanes: THREE.Plane[];
   onSelect: (id: string) => void;
+  onPaint: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
   onDraggingChange: (dragging: boolean) => void;
   onCommitTransform: (
@@ -151,8 +169,10 @@ const CadMesh: React.FC<CadMeshProps> = ({
   snapMm,
   measureMode,
   drawMode,
+  paintMode,
   clippingPlanes,
   onSelect,
+  onPaint,
   onMeasureClick,
   onDraggingChange,
   onCommitTransform,
@@ -188,14 +208,17 @@ const CadMesh: React.FC<CadMeshProps> = ({
   const isXray = renderMode === 'xray';
   const isWireframe = renderMode === 'wireframe';
 
+  const customFinish = element.surfaceFinish ? SURFACE_FINISHES[element.surfaceFinish] : null;
+  const hasCustomColor = Boolean(element.customColorHex);
+
   const baseColor = isStress
     ? (stressColor ?? '#10B981')
-    : isSelected
-      ? '#145254'
-      : isClay
-        ? '#F8FAFC'
-        : isXray
-          ? '#0F3D3E'
+    : isClay
+      ? '#F8FAFC'
+      : isXray
+        ? '#0F3D3E'
+        : hasCustomColor
+          ? element.customColorHex!
           : mat.colorHex;
 
   const edgeColor = isSelected
@@ -206,11 +229,15 @@ const CadMesh: React.FC<CadMeshProps> = ({
         ? '#0F172A'
         : '#1E293B';
 
-  const showGizmo = isSelected && !element.isParametric && !element.locked && gizmoMode !== null;
+  const showGizmo = isSelected && !element.locked && gizmoMode !== null;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (drawMode) return;
+    if (paintMode) {
+      onPaint(element.id);
+      return;
+    }
     if (measureMode) {
       onMeasureClick([e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM]);
       return;
@@ -251,6 +278,14 @@ const CadMesh: React.FC<CadMeshProps> = ({
     if (extrudedGeometry) {
       return <primitive object={extrudedGeometry} attach="geometry" />;
     }
+    if (element.shapeType === 'cylinder') {
+      const radius = Math.min(size[0], size[2]) / 2;
+      return <cylinderGeometry args={[radius, radius, size[1], 28]} />;
+    }
+    if (element.shapeType === 'sphere') {
+      const radius = Math.min(size[0], size[1], size[2]) / 2;
+      return <sphereGeometry args={[radius, 28, 20]} />;
+    }
     if (element.profileType === 'round-tube') {
       const isHorizontalX = size[0] > size[1];
       const radius = Math.min(size[0], size[1], size[2]) / 2;
@@ -269,9 +304,11 @@ const CadMesh: React.FC<CadMeshProps> = ({
 
   const isGlassOrWater =
     renderMode === 'pbr' &&
-    (element.material === 'clear-glass' ||
-      element.material === 'smoked-glass' ||
-      element.material === 'pool-water');
+    (customFinish?.id === 'glass' ||
+      (!hasCustomColor &&
+        (element.material === 'clear-glass' ||
+          element.material === 'smoked-glass' ||
+          element.material === 'pool-water')));
 
   const showCrispEdges =
     isSelected || hovered || isClay || isWireframe || isXray;
@@ -297,9 +334,9 @@ const CadMesh: React.FC<CadMeshProps> = ({
       {renderGeometry()}
       {isGlassOrWater ? (
         <meshPhysicalMaterial
-          color={element.material === 'pool-water' ? '#0EA5E9' : mat.colorHex}
-          map={pbrTextures?.map ?? null}
-          bumpMap={pbrTextures?.bumpMap ?? null}
+          color={hasCustomColor ? baseColor : element.material === 'pool-water' ? '#0EA5E9' : mat.colorHex}
+          map={!hasCustomColor ? (pbrTextures?.map ?? null) : null}
+          bumpMap={!hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
           bumpScale={element.material === 'pool-water' ? 0.015 : 0}
           roughness={element.material === 'pool-water' ? 0.08 : 0.05}
           metalness={0.05}
@@ -315,11 +352,23 @@ const CadMesh: React.FC<CadMeshProps> = ({
           clipShadows
           side={THREE.DoubleSide}
         />
+      ) : customFinish && renderMode === 'pbr' ? (
+        <meshPhysicalMaterial
+          color={baseColor}
+          roughness={customFinish.roughness}
+          metalness={customFinish.metalness}
+          clearcoat={customFinish.clearcoat}
+          clearcoatRoughness={0.12}
+          envMapIntensity={1.25}
+          clippingPlanes={clippingPlanes}
+          clipShadows
+          side={clippingPlanes.length > 0 ? THREE.DoubleSide : THREE.FrontSide}
+        />
       ) : (
         <meshStandardMaterial
-          color={pbrTextures && !isSelected ? '#FFFFFF' : baseColor}
-          map={!isSelected ? (pbrTextures?.map ?? null) : null}
-          bumpMap={!isSelected ? (pbrTextures?.bumpMap ?? null) : null}
+          color={pbrTextures && !hasCustomColor && renderMode === 'pbr' ? '#FFFFFF' : baseColor}
+          map={!hasCustomColor ? (pbrTextures?.map ?? null) : null}
+          bumpMap={!hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
           bumpScale={
             element.material === 'terracotta-brick'
               ? 0.025
@@ -383,12 +432,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     customElements,
     hiddenLayers,
     activeTool,
+    activePaintColorHex,
     renderMode,
     selectedId,
     snapMm,
     setTool,
     setSelectedId,
     setRenderMode,
+    paintElement,
     cameraPreset,
     cameraRevision,
     setCameraPreset,
@@ -461,6 +512,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const gizmoMode = toolToGizmoMode(activeTool);
   const measureMode = activeTool === 'measure';
   const wallMode = activeTool === 'wall';
+  const paintMode = activeTool === 'paint';
   const drawMode = activeTool === 'draw' || wallMode;
 
   const snapPt = (xMm: number, zMm: number): [number, number, number] => [
@@ -532,6 +584,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     >
       {/* Contextual Active Mode Pill (Top-Center — only appears when Drawing, Measuring, or Stress FEA) */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
+        {paintMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span
+              className="h-3.5 w-3.5 rounded-full border border-white/40"
+              style={{ backgroundColor: activePaintColorHex }}
+            />
+            <span>Balde de Tinta (K): clique em qualquer peça para pintar ({activePaintColorHex})</span>
+            <button
+              type="button"
+              onClick={() => setTool('select')}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+              title="Sair (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {drawMode && (
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
@@ -1109,8 +1179,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 snapMm={snapMm}
                 measureMode={measureMode}
                 drawMode={drawMode}
+                paintMode={paintMode}
                 clippingPlanes={clippingPlanes}
                 onSelect={setSelectedId}
+                onPaint={(id) => paintElement(id)}
                 onMeasureClick={addMeasurePoint}
                 onDraggingChange={setIsDraggingGizmo}
                 onCommitTransform={transformElement}

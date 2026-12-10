@@ -123,9 +123,9 @@ function buildConcreteTextures(baseRgb: [number, number, number], formwork = tru
     }
 
     if (formwork) {
-      // Architectural concrete panel grid & tie-rod holes
-      ctx.strokeStyle = 'rgba(40, 48, 58, 0.22)';
-      ctx.lineWidth = 2;
+      // Subtle architectural board-formed concrete panel joints & tie-rod dots
+      ctx.strokeStyle = 'rgba(40, 48, 58, 0.11)';
+      ctx.lineWidth = 1.5;
       ctx.strokeRect(2, 2, size - 4, size / 2 - 4);
       ctx.strokeRect(2, size / 2 + 2, size - 4, size / 2 - 4);
 
@@ -136,7 +136,7 @@ function buildConcreteTextures(baseRgb: [number, number, number], formwork = tru
         [416, 384],
       ];
       for (const [hx, hy] of holes) {
-        ctx.fillStyle = 'rgba(30, 36, 44, 0.45)';
+        ctx.fillStyle = 'rgba(30, 36, 44, 0.24)';
         ctx.beginPath();
         ctx.arc(hx, hy, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -265,44 +265,47 @@ function buildBrushedMetalTextures(baseHex: string, weathered = false): Procedur
 }
 
 function buildWaterTextures(): ProceduralPbrSet {
-  const size = 512;
+  const size = 256;
   const [cMap, ctx] = createCanvas(size);
   const [cBump, bCtx] = createCanvas(size);
 
   if (ctx && bCtx) {
-    const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, '#0EA5E9');
-    grad.addColorStop(0.5, '#0284C7');
-    grad.addColorStop(1, '#0369A1');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+    // 100% seamless periodic trigonometric caustic ripples (zero tile seams!)
+    const img = ctx.createImageData(size, size);
+    const bImg = bCtx.createImageData(size, size);
+    const twoPi = Math.PI * 2;
 
-    bCtx.fillStyle = '#808080';
-    bCtx.fillRect(0, 0, size, size);
+    for (let y = 0; y < size; y++) {
+      const ny = (y / size) * twoPi;
+      for (let x = 0; x < size; x++) {
+        const nx = (x / size) * twoPi;
+        const w1 = Math.sin(nx * 2 + Math.cos(ny * 2)) * 0.5;
+        const w2 = Math.cos(nx * 3 - ny * 2) * 0.35;
+        const w3 = Math.sin((nx + ny) * 4) * 0.15;
+        const wave = (w1 + w2 + w3 + 1) * 0.5; // 0..1 seamless
+        const caustic = Math.pow(Math.max(0, wave), 3.2);
 
-    // Caustic light ripples
-    for (let i = 0; i < 90; i++) {
-      const x = hash2d(i, 31) * size;
-      const y = hash2d(i, 32) * size;
-      const rx = 18 + hash2d(i, 33) * 42;
-      const ry = 8 + hash2d(i, 34) * 20;
-      ctx.strokeStyle = 'rgba(224, 242, 254, 0.25)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, ry, 0.4, 0, Math.PI * 2);
-      ctx.stroke();
+        const idx = (y * size + x) * 4;
+        // Crystal turquoise ArchViz pool palette
+        img.data[idx] = Math.round(18 + caustic * 150);
+        img.data[idx + 1] = Math.round(168 + caustic * 78);
+        img.data[idx + 2] = Math.round(202 + caustic * 50);
+        img.data[idx + 3] = 255;
 
-      bCtx.strokeStyle = 'rgba(210, 210, 210, 0.4)';
-      bCtx.lineWidth = 3;
-      bCtx.beginPath();
-      bCtx.ellipse(x, y, rx, ry, 0.4, 0, Math.PI * 2);
-      bCtx.stroke();
+        const bv = Math.round(90 + wave * 130);
+        bImg.data[idx] = bv;
+        bImg.data[idx + 1] = bv;
+        bImg.data[idx + 2] = bv;
+        bImg.data[idx + 3] = 255;
+      }
     }
+    ctx.putImageData(img, 0, 0);
+    bCtx.putImageData(bImg, 0, 0);
   }
 
   return {
-    map: finalizeTexture(cMap, 3, true),
-    bumpMap: finalizeTexture(cBump, 3, false),
+    map: finalizeTexture(cMap, 2, true),
+    bumpMap: finalizeTexture(cBump, 2, false),
   };
 }
 
@@ -323,10 +326,10 @@ export function getProceduralPbrTextures(material: BaseMaterial): ProceduralPbrS
       set = buildWoodTextures();
       break;
     case 'concrete':
-      set = buildConcreteTextures([152, 160, 170], true);
+      set = buildConcreteTextures([194, 196, 192], true);
       break;
     case 'plaster-white':
-      set = buildConcreteTextures([244, 246, 249], false);
+      set = buildConcreteTextures([246, 244, 240], false);
       break;
     case 'terracotta-brick':
       set = buildBrickTextures();

@@ -686,6 +686,8 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
     return <boxGeometry args={size} />;
   };
 
+  const isWater = renderMode === 'pbr' && !hasCustomColor && element.material === 'pool-water';
+  const isSmokedGlass = renderMode === 'pbr' && !hasCustomColor && element.material === 'smoked-glass';
   const isGlassOrWater =
     renderMode === 'pbr' &&
     (customFinish?.id === 'glass' ||
@@ -694,8 +696,18 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
           element.material === 'smoked-glass' ||
           element.material === 'pool-water')));
 
+  const isOrganicShape =
+    element.shapeType === 'sphere' ||
+    element.shapeType === 'terrain' ||
+    element.shapeType === 'lathe' ||
+    element.shapeType === 'torus' ||
+    element.shapeType === 'tube-sweep' ||
+    element.shapeType === 'capsule';
+
   const showCrispEdges =
     isSelected || hovered || isClay || isWireframe || isXray;
+  const showSketchUpHairline =
+    renderMode === 'pbr' && !showCrispEdges && !isGlassOrWater && !isOrganicShape && !element.isLightSource;
 
   const meshNode = (
     <mesh
@@ -723,20 +735,27 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       {renderGeometry()}
       {isGlassOrWater ? (
         <meshPhysicalMaterial
-          color={hasCustomColor ? baseColor : element.material === 'pool-water' ? '#0EA5E9' : mat.colorHex}
-          map={!hasCustomColor ? (pbrTextures?.map ?? null) : null}
-          bumpMap={!hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
-          bumpScale={element.material === 'pool-water' ? 0.015 : 0}
-          roughness={element.material === 'pool-water' ? 0.08 : 0.05}
-          metalness={0.05}
-          transmission={element.material === 'pool-water' ? 0.35 : 0.86}
-          ior={element.material === 'pool-water' ? 1.33 : 1.5}
-          thickness={0.35}
+          color={
+            isWater
+              ? '#FFFFFF'
+              : hasCustomColor
+                ? baseColor
+                : isSmokedGlass
+                  ? '#334155'
+                  : '#E0F2FE'
+          }
+          map={isWater ? (pbrTextures?.map ?? null) : null}
+          bumpMap={isWater ? (pbrTextures?.bumpMap ?? null) : null}
+          bumpScale={isWater ? 0.018 : 0}
+          roughness={isWater ? 0.05 : isSmokedGlass ? 0.06 : 0.03}
+          metalness={isWater ? 0.04 : 0.12}
+          reflectivity={0.95}
           clearcoat={1}
-          clearcoatRoughness={0.05}
+          clearcoatRoughness={0.04}
           transparent
-          opacity={element.material === 'pool-water' ? 0.86 : 0.92}
-          envMapIntensity={1.6}
+          opacity={isWater ? 0.84 : isSmokedGlass ? 0.36 : 0.24}
+          depthWrite={isWater}
+          envMapIntensity={isWater ? 1.5 : 2.3}
           clippingPlanes={clippingPlanes}
           clipShadows
           side={THREE.DoubleSide}
@@ -786,6 +805,9 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       )}
       {showCrispEdges && (
         <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
+      )}
+      {showSketchUpHairline && (
+        <Edges scale={1.0005} threshold={24} color="#334155" transparent opacity={0.18} />
       )}
       {liveHudText && (
         <Html position={[0, size[1] / 2 + 0.32, 0]} center>
@@ -2111,16 +2133,42 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           intensity={
             lightingMood === 'night' ? 0.25 : lightingMood === 'sunset' ? 1.5 : sunStudyEnabled ? 2.0 : 1.35
           }
-          color={lightingMood === 'sunset' ? '#FB923C' : lightingMood === 'night' ? '#BFDBFE' : '#FFFFFF'}
+          color={lightingMood === 'sunset' ? '#FB923C' : lightingMood === 'night' ? '#BFDBFE' : '#FFF4E0'}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-8}
-          shadow-camera-right={8}
-          shadow-camera-top={8}
-          shadow-camera-bottom={-8}
+          shadow-bias={-0.0002}
+          shadow-normalBias={0.03}
+          shadow-camera-left={-16}
+          shadow-camera-right={16}
+          shadow-camera-top={16}
+          shadow-camera-bottom={-16}
+          shadow-camera-far={45}
         />
-        <directionalLight position={[-5, 4, -4]} intensity={0.45} color="#dbeafe" />
-        <hemisphereLight args={['#ffffff', '#cbd5e1', 0.45]} />
+        <directionalLight position={[-6, 5, -5]} intensity={0.55} color="#DBEAFE" />
+        <hemisphereLight
+          args={[
+            lightingMood === 'night' ? '#1E293B' : '#DBEAFE',
+            lightingMood === 'night' ? '#0F172A' : '#E7E0D6',
+            lightingMood === 'night' ? 0.35 : 0.65,
+          ]}
+        />
+        <fog
+          attach="fog"
+          args={[
+            lightingMood === 'night' ? '#0B1120' : lightingMood === 'sunset' ? '#FDBA74' : '#E8EEF5',
+            22,
+            62,
+          ]}
+        />
+        {/* Ground Horizon Plane (eliminates floating-in-void feeling, fuses seamlessly into fog) */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.055, 0]} receiveShadow>
+          <planeGeometry args={[140, 140]} />
+          <meshStandardMaterial
+            color={lightingMood === 'night' ? '#0F172A' : '#E6ECEF'}
+            roughness={0.96}
+            metalness={0}
+          />
+        </mesh>
 
         {showGrid && (
           <Grid

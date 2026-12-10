@@ -777,6 +777,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [isAutoTouring, setIsAutoTouring] = useState(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState(false);
+  const [webglLost, setWebglLost] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
@@ -1755,6 +1756,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         onPointerMissed={() => {
           if (!measureMode && !drawMode) setSelectedId(null);
         }}
+        onCreated={({ gl }) => {
+          const dom = gl.domElement;
+          dom.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            setWebglLost(true);
+          });
+          dom.addEventListener('webglcontextrestored', () => {
+            setWebglLost(false);
+          });
+        }}
       >
         {/* Dynamic Camera: Perspective (with live FOV) or True Parallel Orthographic */}
         {cameraProjection === 'orthographic' ? (
@@ -2237,6 +2248,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </GizmoHelper>
         )}
       </Canvas>
+
+      {/* Graceful WebGL Context Lost Recovery Banner */}
+      {webglLost && (
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-slate-900/65 p-4 backdrop-blur-xs">
+          <div className="max-w-sm rounded-2xl bg-white p-5 text-center shadow-2xl">
+            <p className="font-display text-sm font-bold text-slate-900">
+              GPU WebGL pausada pelo navegador
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Seu projeto está salvo automaticamente. Recarregue para restaurar a renderização 3D.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-xl bg-[#0F3D3E] px-4 py-2 text-xs font-bold text-white hover:bg-[#0B2F30]"
+            >
+              Restaurar Viewport 3D
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Right-Click 3D Context Menu (SketchUp / Figma style) */}
       <ContextMenu3D

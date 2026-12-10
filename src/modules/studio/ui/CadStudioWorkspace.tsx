@@ -56,6 +56,7 @@ import { ProjectsHubModal } from './ProjectsHubModal';
 import { ForgeQuoteModal } from './ForgeQuoteModal';
 import { ShortcutsModal } from './ShortcutsModal';
 import { ForgeScriptModal } from './ForgeScriptModal';
+import { WelcomeQuickStart } from './WelcomeQuickStart';
 
 function triggerDownload(content: string | Blob, filename: string, mime = 'text/plain') {
   const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
@@ -926,6 +927,17 @@ export const CadStudioWorkspace: React.FC = () => {
             canvasContainerRef={viewportContainerRef}
             sceneGroupRef={sceneGroupRef}
           />
+
+          {!cinemaMode && (
+            <WelcomeQuickStart
+              onStartBlank={() => {
+                setTemplate('blank-canvas');
+                flashToast('Terreno Livre pronto para construir do zero!');
+              }}
+              onOpenShowroom={() => setShowroomOpen(true)}
+              onOpenShortcuts={() => setShortcutsOpen(true)}
+            />
+          )}
         </main>
 
         {/* Right Figma-Style Inspector */}

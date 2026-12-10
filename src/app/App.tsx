@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { ArrowLeft, Box } from 'lucide-react';
 import { useStudioStore } from '@/core/store/useStudioStore';
+import { StudioErrorBoundary } from '@/core/ui/StudioErrorBoundary';
 import { CadStudioWorkspace } from '@/modules/studio/ui/CadStudioWorkspace';
 
 // Lazy-load the optional ERP module so the 3D CAD Studio boots fast and stays decoupled
@@ -40,17 +41,23 @@ export default function App() {
 
   if (surfaceMode === 'erp') {
     return (
-      <Suspense
-        fallback={
-          <div className="flex h-screen w-screen items-center justify-center bg-[#F8FAFC] font-mono text-xs text-slate-600">
-            Carregando Módulo Oficina (ERP)...
-          </div>
-        }
-      >
-        <ErpWorkspaceShell onBackToStudio={() => setSurfaceMode('studio')} />
-      </Suspense>
+      <StudioErrorBoundary>
+        <Suspense
+          fallback={
+            <div className="flex h-screen w-screen items-center justify-center bg-[#F8FAFC] font-mono text-xs text-slate-600">
+              Carregando Módulo Oficina (ERP)...
+            </div>
+          }
+        >
+          <ErpWorkspaceShell onBackToStudio={() => setSurfaceMode('studio')} />
+        </Suspense>
+      </StudioErrorBoundary>
     );
   }
 
-  return <CadStudioWorkspace />;
+  return (
+    <StudioErrorBoundary>
+      <CadStudioWorkspace />
+    </StudioErrorBoundary>
+  );
 }

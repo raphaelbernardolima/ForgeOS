@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Canvas, type ThreeEvent } from '@react-three/fiber';
 import {
   ContactShadows,
   Edges,
@@ -17,14 +17,18 @@ import {
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
+  BookmarkPlus,
   Expand,
   Film,
+  Footprints,
   Grid3x3,
+  Moon,
   Ruler,
   Scissors,
   ShieldAlert,
   ShieldCheck,
   Sun,
+  Sunset,
   X,
 } from 'lucide-react';
 import {
@@ -39,22 +43,15 @@ import {
 import {
   useStudioStore,
   type CameraPreset,
+  type LightingMood,
   type RenderMode,
   type StudioTool,
 } from '@/core/store/useStudioStore';
+import { SceneCameraController } from './SceneCameraController';
+import { ImportedModelMesh } from './ImportedModelMesh';
 
 const MM_TO_M = 0.001;
 const M_TO_MM = 1000;
-
-const CAMERA_PRESETS: Record<
-  CameraPreset,
-  { pos: [number, number, number]; target: [number, number, number] }
-> = {
-  iso: { pos: [4.2, 2.8, 4.8], target: [0, 1.1, 0] },
-  front: { pos: [0, 1.25, 5.4], target: [0, 1.1, 0] },
-  top: { pos: [0, 6.2, 0.01], target: [0, 0, 0] },
-  right: { pos: [5.4, 1.25, 0], target: [0, 1.1, 0] },
-};
 
 function toolToGizmoMode(tool: StudioTool): 'translate' | 'scale' | 'rotate' | null {
   if (tool === 'move') return 'translate';
@@ -63,29 +60,28 @@ function toolToGizmoMode(tool: StudioTool): 'translate' | 'scale' | 'rotate' | n
   return null;
 }
 
-const CameraRig: React.FC<{
-  preset: CameraPreset;
-  revision: number;
-  controlsRef: React.RefObject<OrbitControlsImpl | null>;
-}> = ({ preset, revision, controlsRef }) => {
-  const { camera } = useThree();
-
-  useEffect(() => {
-    const cfg = CAMERA_PRESETS[preset];
-    camera.position.set(...cfg.pos);
-    if (controlsRef.current) {
-      controlsRef.current.target.set(...cfg.target);
-      controlsRef.current.update();
-    } else {
-      camera.lookAt(...cfg.target);
-    }
-  }, [preset, revision, camera, controlsRef]);
-
-  return null;
-};
-
 function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null {
   return useMemo(() => {
+    if (
+      element.shapeType === 'polygon' &&
+      element.polygonPointsMm &&
+      element.polygonPointsMm.length >= 3
+    ) {
+      const shape = new THREE.Shape();
+      element.polygonPointsMm.forEach(([x, z], idx) => {
+        if (idx === 0) shape.moveTo(x * MM_TO_M, -z * MM_TO_M);
+        else shape.lineTo(x * MM_TO_M, -z * MM_TO_M);
+      });
+      shape.closePath();
+      const geom = new THREE.ExtrudeGeometry(shape, {
+        depth: element.sizeMm[1] * MM_TO_M,
+        bevelEnabled: false,
+      });
+      geom.rotateX(-Math.PI / 2);
+      geom.center();
+      return geom;
+    }
+
     if (element.shapeType === 'wedge') {
       const [wMm, hMm, dMm] = element.sizeMm;
       const w = wMm * MM_TO_M;
@@ -136,7 +132,9 @@ function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null 
 interface CadMeshProps {
   element: CadElement3D;
   isSelected: boolean;
+  isPrimarySelected: boolean;
   renderMode: RenderMode;
+  lightingMood: LightingMood;
   stressColor?: string;
   explodeOffsetMm: [number, number, number];
   gizmoMode: 'translate' | 'scale' | 'rotate' | null;
@@ -145,7 +143,7 @@ interface CadMeshProps {
   drawMode: boolean;
   paintMode: boolean;
   clippingPlanes: THREE.Plane[];
-  onSelect: (id: string) => void;
+  onSelect: (id: string, multi: boolean) => void;
   onPaint: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
   onDraggingChange: (dragging: boolean) => void;
@@ -162,7 +160,9 @@ interface CadMeshProps {
 const CadMesh: React.FC<CadMeshProps> = ({
   element,
   isSelected,
+  isPrimarySelected,
   renderMode,
+  lightingMood,
   stressColor,
   explodeOffsetMm,
   gizmoMode,
@@ -229,7 +229,7 @@ const CadMesh: React.FC<CadMeshProps> = ({
         ? '#0F172A'
         : '#1E293B';
 
-  const showGizmo = isSelected && !element.locked && gizmoMode !== null;
+  const showGizmo = isPrimarySelected && !element.locked && gizmoMode !== null;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -242,7 +242,7 @@ const CadMesh: React.FC<CadMeshProps> = ({
       onMeasureClick([e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM]);
       return;
     }
-    onSelect(element.id);
+    onSelect(element.id, e.shiftKey);
   };
 
   const handleMouseUp = () => {
@@ -390,6 +390,21 @@ const CadMesh: React.FC<CadMeshProps> = ({
       {showCrispEdges && (
         <Edges scale={isSelected ? 1.005 : 1.001} threshold={15} color={edgeColor} />
       )}
+      {element.isLightSource && (
+        <pointLight
+          position={[0, -0.12, 0]}
+          color={element.lightColorHex ?? '#FDE68A'}
+          intensity={
+            lightingMood === 'night'
+              ? (element.lightIntensity ?? 22)
+              : lightingMood === 'sunset'
+                ? (element.lightIntensity ?? 22) * 0.5
+                : 1.5
+          }
+          distance={14}
+          decay={2}
+        />
+      )}
     </mesh>
   );
 
@@ -421,7 +436,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   sceneGroupRef,
 }) => {
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
+  const cameraPoseRef = useRef<{
+    pos: [number, number, number];
+    target: [number, number, number];
+  }>({ pos: [5.5, 3.6, 6.8], target: [0, 1.3, 0] });
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
+  const [isDragOverFile, setIsDragOverFile] = useState(false);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
   const [vcbInput, setVcbInput] = useState('');
   const [activePopover, setActivePopover] = useState<'sun' | 'cut' | 'explode' | null>(null);
@@ -434,14 +454,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     activeTool,
     activePaintColorHex,
     renderMode,
+    lightingMood,
     selectedId,
+    selectedIds,
     snapMm,
     setTool,
     setSelectedId,
+    toggleSelectId,
     setRenderMode,
+    setLightingMood,
     paintElement,
     cameraPreset,
-    cameraRevision,
     setCameraPreset,
     showDimensions,
     showGrid,
@@ -449,23 +472,36 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     toggleGrid,
     measurePoints,
     drawStartPointMm,
+    polygonDraftPointsMm,
+    savedScenes,
+    importedModels,
     sunStudyEnabled,
     sunHour,
     sectionCutEnabled,
     sectionCutHeightMm,
     explodeFactor,
     cinemaMode,
+    walkMode,
     toggleSunStudy,
     setSunHour,
     toggleSectionCut,
     setSectionCutHeightMm,
     setExplodeFactor,
     toggleCinemaMode,
+    toggleWalkMode,
+    saveCameraScene,
+    goToCameraScene,
+    deleteCameraScene,
+    addImportedModel,
     addMeasurePoint,
     clearMeasure,
     setDrawStartPoint,
     addDrawnBeam,
     addDrawnWall,
+    addDrawnRectangle,
+    addPolygonVertex,
+    clearPolygonDraft,
+    commitPolygonExtrude,
     transformElement,
   } = useStudioStore();
 
@@ -512,8 +548,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const gizmoMode = toolToGizmoMode(activeTool);
   const measureMode = activeTool === 'measure';
   const wallMode = activeTool === 'wall';
+  const rectMode = activeTool === 'rect';
+  const polygonMode = activeTool === 'polygon';
   const paintMode = activeTool === 'paint';
-  const drawMode = activeTool === 'draw' || wallMode;
+  const drawMode = activeTool === 'draw' || wallMode || rectMode || polygonMode;
 
   const snapPt = (xMm: number, zMm: number): [number, number, number] => [
     Math.round(xMm / snapMm) * snapMm,
@@ -577,11 +615,76 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     );
   }, [drawStartPointMm, drawHoverPtMm]);
 
+  const handleDrop3DFile = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOverFile(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+      addImportedModel(file.name, 'glb', URL.createObjectURL(file));
+    } else if (lower.endsWith('.stl')) {
+      addImportedModel(file.name, 'stl', URL.createObjectURL(file));
+    }
+  };
+
   return (
     <div
       ref={canvasContainerRef}
-      className="relative h-full w-full select-none overflow-hidden bg-gradient-to-b from-[#EDF2F7] to-[#E2E8F0]"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragOverFile(true);
+      }}
+      onDragLeave={() => setIsDragOverFile(false)}
+      onDrop={handleDrop3DFile}
+      className={`relative h-full w-full select-none overflow-hidden transition-all ${
+        lightingMood === 'night'
+          ? 'bg-[#0B1120]'
+          : lightingMood === 'sunset'
+            ? 'bg-gradient-to-b from-[#FED7AA] to-[#CBD5E1]'
+            : 'bg-gradient-to-b from-[#EDF2F7] to-[#E2E8F0]'
+      } ${isDragOverFile ? 'ring-4 ring-inset ring-[#0F3D3E]' : ''}`}
     >
+      {/* Top-Left Saved Camera Scenes Bar (SketchUp Scenes) */}
+      {!cinemaMode && (
+        <div className="absolute left-4 top-4 z-10 flex flex-wrap items-center gap-1.5 lg:left-18">
+          <button
+            type="button"
+            onClick={() => {
+              const { pos, target } = cameraPoseRef.current;
+              saveCameraScene(`Cena ${savedScenes.length + 1}`, pos, target);
+            }}
+            title="Salvar câmera atual como Cena (SketchUp Scenes)"
+            className="flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/90 px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-md transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+          >
+            <BookmarkPlus className="h-3.5 w-3.5 text-[#0F3D3E]" />
+            <span>Salvar Cena</span>
+          </button>
+
+          {savedScenes.map((sc) => (
+            <div
+              key={sc.id}
+              className="flex items-center overflow-hidden rounded-full border border-slate-200/90 bg-white/90 text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur-md"
+            >
+              <button
+                type="button"
+                onClick={() => goToCameraScene(sc.id)}
+                className="px-2.5 py-1 hover:bg-[#E6F0F0] hover:text-[#0F3D3E]"
+              >
+                {sc.name}
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteCameraScene(sc.id)}
+                className="pr-2 text-slate-400 hover:text-red-500"
+                title="Remover cena"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {/* Contextual Active Mode Pill (Top-Center — only appears when Drawing, Measuring, or Stress FEA) */}
       <div className="pointer-events-none absolute left-1/2 top-4 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
         {paintMode && (
@@ -602,14 +705,57 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
-        {drawMode && (
+        {walkMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-slate-900 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <Footprints className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Modo Caminhar (1,65m): W/A/S/D andar · Shift correr · Q/E altura</span>
+            <button
+              type="button"
+              onClick={toggleWalkMode}
+              className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] hover:bg-white/25"
+            >
+              Sair
+            </button>
+          </div>
+        )}
+
+        {polygonMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>
+              Polígono 2D→3D (G): {polygonDraftPointsMm.length} vértices — clique no grid
+            </span>
+            {polygonDraftPointsMm.length >= 3 && (
+              <button
+                type="button"
+                onClick={() => commitPolygonExtrude(220)}
+                className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D3E] hover:bg-slate-100"
+              >
+                Extrudar 3D
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                clearPolygonDraft();
+                setTool('select');
+              }}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {drawMode && !polygonMode && (
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
               {drawStartPointMm
-                ? `${wallMode ? 'Parede' : 'Perfil'}: clique no fim (${drawPreviewLenMm} mm) ou digite no VCB`
-                : wallMode
-                  ? 'Erguer Parede (W): clique no ponto inicial no grid'
-                  : 'Desenhar Perfil (L): clique no ponto inicial no grid'}
+                ? `${rectMode ? 'Retângulo 3D' : wallMode ? 'Parede' : 'Perfil'}: clique no fim (${drawPreviewLenMm} mm) ou digite no VCB`
+                : rectMode
+                  ? 'Retângulo 3D (R): clique no canto inicial no grid'
+                  : wallMode
+                    ? 'Erguer Parede (W): clique no ponto inicial no grid'
+                    : 'Desenhar Perfil (L): clique no ponto inicial no grid'}
             </span>
             <button
               type="button"
@@ -882,6 +1028,48 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  const next: LightingMood =
+                    lightingMood === 'day'
+                      ? 'sunset'
+                      : lightingMood === 'sunset'
+                        ? 'night'
+                        : 'day';
+                  setLightingMood(next);
+                }}
+                title={`Atmosfera: ${lightingMood === 'day' ? 'Dia' : lightingMood === 'sunset' ? 'Entardecer' : 'Noite'} (clique para alternar)`}
+                className={`rounded-xl p-1.5 transition-all ${
+                  lightingMood === 'night'
+                    ? 'bg-slate-900 text-amber-300'
+                    : lightingMood === 'sunset'
+                      ? 'bg-orange-100 text-orange-600'
+                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {lightingMood === 'night' ? (
+                  <Moon className="h-4 w-4" />
+                ) : lightingMood === 'sunset' ? (
+                  <Sunset className="h-4 w-4" />
+                ) : (
+                  <Sun className="h-4 w-4" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleWalkMode}
+                title="Caminhar em 1ª Pessoa (WASD)"
+                className={`rounded-xl p-1.5 transition-all ${
+                  walkMode
+                    ? 'bg-[#0F3D3E] text-white'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Footprints className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   if (!sunStudyEnabled) toggleSunStudy();
                   setActivePopover(activePopover === 'sun' ? null : 'sun');
                 }}
@@ -1028,25 +1216,61 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             scale={[30, 30, 1]}
           />
         </Environment>
-        {sunStudyEnabled ? (
+        {sunStudyEnabled && lightingMood !== 'night' ? (
           <Sky distance={450000} sunPosition={sunPosition} inclination={0.49} azimuth={0.25} />
         ) : (
           <>
-            <color attach="background" args={[renderMode === 'clay' ? '#F4F7FA' : '#E9EEF4']} />
-            <fog attach="fog" args={['#E9EEF4', 18, 42]} />
+            <color
+              attach="background"
+              args={[
+                lightingMood === 'night'
+                  ? '#0B1120'
+                  : lightingMood === 'sunset'
+                    ? '#FDE8D4'
+                    : renderMode === 'clay'
+                      ? '#F4F7FA'
+                      : '#E9EEF4',
+              ]}
+            />
+            <fog
+              attach="fog"
+              args={[
+                lightingMood === 'night'
+                  ? '#0B1120'
+                  : lightingMood === 'sunset'
+                    ? '#FDE8D4'
+                    : '#E9EEF4',
+                20,
+                46,
+              ]}
+            />
           </>
         )}
 
-        <ambientLight intensity={sunStudyEnabled ? 0.55 : 0.78} />
+        <ambientLight
+          intensity={
+            lightingMood === 'night' ? 0.16 : lightingMood === 'sunset' ? 0.45 : sunStudyEnabled ? 0.55 : 0.78
+          }
+          color={lightingMood === 'night' ? '#93C5FD' : lightingMood === 'sunset' ? '#FDBA74' : '#FFFFFF'}
+        />
         <directionalLight
-          position={sunStudyEnabled ? sunPosition : [6, 10, 6]}
-          intensity={sunStudyEnabled ? 2.0 : 1.35}
+          position={
+            lightingMood === 'sunset'
+              ? [-12, 3.5, 6]
+              : sunStudyEnabled
+                ? sunPosition
+                : [6, 10, 6]
+          }
+          intensity={
+            lightingMood === 'night' ? 0.25 : lightingMood === 'sunset' ? 1.5 : sunStudyEnabled ? 2.0 : 1.35
+          }
+          color={lightingMood === 'sunset' ? '#FB923C' : lightingMood === 'night' ? '#BFDBFE' : '#FFFFFF'}
           castShadow
           shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-6}
-          shadow-camera-right={6}
-          shadow-camera-top={6}
-          shadow-camera-bottom={-6}
+          shadow-camera-left={-8}
+          shadow-camera-right={8}
+          shadow-camera-top={8}
+          shadow-camera-bottom={-8}
         />
         <directionalLight position={[-5, 4, -4]} intensity={0.45} color="#dbeafe" />
         <hemisphereLight args={['#ffffff', '#cbd5e1', 0.45]} />
@@ -1079,12 +1303,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               e.stopPropagation();
               if (measureMode) {
                 addMeasurePoint([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM]);
+              } else if (polygonMode) {
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
+                addPolygonVertex([pt[0], pt[2]]);
               } else if (drawMode) {
                 const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
                 if (!drawStartPointMm) {
                   setDrawStartPoint(pt);
                 } else {
-                  if (wallMode) addDrawnWall(drawStartPointMm, pt);
+                  if (rectMode) addDrawnRectangle(drawStartPointMm, pt, 200);
+                  else if (wallMode) addDrawnWall(drawStartPointMm, pt);
                   else addDrawnBeam(drawStartPointMm, pt);
                   setDrawHoverPtMm(null);
                 }
@@ -1096,7 +1324,56 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {drawMode && drawStartPointMm && drawHoverPtMm && (
+        {/* Live Polygon Draft Preview */}
+        {polygonMode && polygonDraftPointsMm.length > 0 && (
+          <group>
+            {polygonDraftPointsMm.map(([px, pz], idx) => (
+              <mesh key={idx} position={[px * MM_TO_M, 0.05, pz * MM_TO_M]}>
+                <sphereGeometry args={[0.05, 16, 16]} />
+                <meshBasicMaterial color="#0F3D3E" />
+              </mesh>
+            ))}
+            {polygonDraftPointsMm.length >= 2 && (
+              <Line
+                points={[
+                  ...polygonDraftPointsMm.map(([px, pz]): [number, number, number] => [
+                    px * MM_TO_M,
+                    0.05,
+                    pz * MM_TO_M,
+                  ]),
+                  ...(drawHoverPtMm
+                    ? [[drawHoverPtMm[0] * MM_TO_M, 0.05, drawHoverPtMm[2] * MM_TO_M] as [number, number, number]]
+                    : []),
+                ]}
+                color="#0F3D3E"
+                lineWidth={3}
+              />
+            )}
+          </group>
+        )}
+
+        {/* Live Interactive Rectangle Ghost Preview */}
+        {rectMode && drawStartPointMm && drawHoverPtMm && (
+          <mesh
+            position={[
+              ((drawStartPointMm[0] + drawHoverPtMm[0]) / 2) * MM_TO_M,
+              0.1,
+              ((drawStartPointMm[2] + drawHoverPtMm[2]) / 2) * MM_TO_M,
+            ]}
+          >
+            <boxGeometry
+              args={[
+                Math.max(0.05, Math.abs(drawHoverPtMm[0] - drawStartPointMm[0]) * MM_TO_M),
+                0.2,
+                Math.max(0.05, Math.abs(drawHoverPtMm[2] - drawStartPointMm[2]) * MM_TO_M),
+              ]}
+            />
+            <meshStandardMaterial color="#0F3D3E" transparent opacity={0.3} />
+            <Edges color="#0F3D3E" />
+          </mesh>
+        )}
+
+        {drawMode && !rectMode && !polygonMode && drawStartPointMm && drawHoverPtMm && (
           <group>
             <mesh
               position={[
@@ -1171,8 +1448,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <CadMesh
                 key={el.id}
                 element={el}
-                isSelected={selectedId === el.id}
+                isSelected={selectedIds.includes(el.id)}
+                isPrimarySelected={selectedId === el.id}
                 renderMode={renderMode}
+                lightingMood={lightingMood}
                 stressColor={structuralReport?.byElementId[el.id]?.heatmapColor}
                 explodeOffsetMm={explodeOffsetMm}
                 gizmoMode={gizmoMode}
@@ -1181,7 +1460,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 drawMode={drawMode}
                 paintMode={paintMode}
                 clippingPlanes={clippingPlanes}
-                onSelect={setSelectedId}
+                onSelect={toggleSelectId}
                 onPaint={(id) => paintElement(id)}
                 onMeasureClick={addMeasurePoint}
                 onDraggingChange={setIsDraggingGizmo}
@@ -1189,6 +1468,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               />
             );
           })}
+
+          {/* Imported External .GLB / .STL 3D Assets */}
+          {importedModels.map((model) => (
+            <ImportedModelMesh key={model.id} model={model} />
+          ))}
         </group>
 
         {measurePoints.map((pt, idx) => (
@@ -1257,7 +1541,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           maxDistance={18}
         />
 
-        <CameraRig preset={cameraPreset} revision={cameraRevision} controlsRef={controlsRef} />
+        <SceneCameraController controlsRef={controlsRef} cameraPoseRef={cameraPoseRef} />
 
         {!cinemaMode && (
           <GizmoHelper alignment="bottom-right" margin={[72, 76]}>

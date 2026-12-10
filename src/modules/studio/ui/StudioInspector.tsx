@@ -9,7 +9,9 @@ import {
   EyeOff,
   FileText,
   Grid2x2,
+  Group,
   Layers,
+  Lightbulb,
   Lock,
   PaintBucket,
   RotateCw,
@@ -20,6 +22,7 @@ import {
   Sliders,
   Trash2,
   Triangle,
+  Ungroup,
   Unlock,
 } from 'lucide-react';
 import {
@@ -78,7 +81,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     activePaintColorHex,
     activePaintFinish,
     selectedId,
+    selectedIds,
     setSelectedId,
+    groupSelectedElements,
+    ungroupSelectedElements,
+    addArchitecturalLight,
     setActivePaint,
     setRenderMode,
     updateConfig,
@@ -163,6 +170,34 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               finish={activePaintFinish}
               onApply={(hex, finish) => setActivePaint(hex, finish)}
             />
+          </section>
+        )}
+
+        {/* Multi-Selection Group Pill */}
+        {selectedIds.length >= 2 && (
+          <section className="flex items-center justify-between rounded-xl border border-[#0F3D3E]/30 bg-[#E6F0F0]/70 px-3.5 py-2.5">
+            <span className="text-xs font-bold text-[#0F3D3E]">
+              {selectedIds.length} peças selecionadas
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={groupSelectedElements}
+                title="Agrupar seleção (Ctrl+G)"
+                className="flex items-center gap-1 rounded-lg bg-[#0F3D3E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
+              >
+                <Group className="h-3.5 w-3.5" />
+                Agrupar
+              </button>
+              <button
+                type="button"
+                onClick={ungroupSelectedElements}
+                title="Desagrupar (Ctrl+Shift+G)"
+                className="rounded-lg border border-slate-300 bg-white p-1 text-slate-600 hover:border-[#0F3D3E]"
+              >
+                <Ungroup className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </section>
         )}
 
@@ -570,11 +605,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Formas Livres 3D
               </p>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('cylinder')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2.5 text-[11px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   <Cylinder className="h-4 w-4 text-[#0F3D3E]" />
                   Cilindro
@@ -582,7 +617,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('wedge')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2.5 text-[11px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   <Triangle className="h-4 w-4 text-[#0F3D3E]" />
                   Telhado
@@ -590,10 +625,19 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 <button
                   type="button"
                   onClick={() => addPrimitiveShape('sphere')}
-                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2.5 text-[11px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white py-2 text-[10px] font-semibold text-slate-700 transition-all hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   <Circle className="h-4 w-4 text-[#0F3D3E]" />
                   Esfera
+                </button>
+                <button
+                  type="button"
+                  onClick={addArchitecturalLight}
+                  title="Adicionar Spot de Luz Quente 2700K (brilha no Modo Noite!)"
+                  className="flex flex-col items-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 py-2 text-[10px] font-semibold text-amber-800 transition-all hover:border-amber-400"
+                >
+                  <Lightbulb className="h-4 w-4 text-amber-500" />
+                  Spot Luz
                 </button>
               </div>
             </div>

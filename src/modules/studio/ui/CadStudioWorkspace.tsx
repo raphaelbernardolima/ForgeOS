@@ -15,11 +15,13 @@ import {
   Move,
   PaintBucket,
   Pencil,
+  Pentagon,
   Redo2,
   RotateCcw,
   RotateCw,
   ScanLine,
   Sparkles,
+  Square,
   Undo2,
   Upload,
 } from 'lucide-react';
@@ -93,6 +95,7 @@ const FloatingToolButton: React.FC<FloatingToolButtonProps> = ({
 
 export const CadStudioWorkspace: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const model3DInputRef = useRef<HTMLInputElement | null>(null);
   const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const sceneGroupRef = useRef<THREE.Group | null>(null);
 
@@ -121,6 +124,9 @@ export const CadStudioWorkspace: React.FC = () => {
     setTool,
     setActiveProfileType,
     setSelectedId,
+    groupSelectedElements,
+    ungroupSelectedElements,
+    addImportedModel,
     setSnapMm,
     setTemplate,
     toggleCinemaMode,
@@ -186,6 +192,17 @@ export const CadStudioWorkspace: React.FC = () => {
         flashToast('Peça duplicada como elemento livre');
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && key === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          ungroupSelectedElements();
+          flashToast('Grupo desfeito');
+        } else {
+          groupSelectedElements();
+          flashToast('Peças agrupadas (Ctrl+G)');
+        }
+        return;
+      }
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
@@ -193,6 +210,8 @@ export const CadStudioWorkspace: React.FC = () => {
         v: 'select',
         l: 'draw',
         w: 'wall',
+        r: 'rect',
+        g: 'polygon',
         k: 'paint',
         m: 'move',
         p: 'extrude',
@@ -205,9 +224,6 @@ export const CadStudioWorkspace: React.FC = () => {
       } else if (key === 'b') {
         addFreeformElement('beam');
         flashToast('Perfil estrutural adicionado');
-      } else if (key === 'r') {
-        addFreeformElement('box');
-        flashToast('Bloco 3D adicionado');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         deleteSelectedElement();
       }
@@ -318,6 +334,22 @@ export const CadStudioWorkspace: React.FC = () => {
       flashToast(ok ? 'Projeto .forge carregado!' : 'Arquivo .forge inválido');
     };
     reader.readAsText(file);
+    e.target.value = '';
+    setExportMenuOpen(false);
+  };
+
+  const handleImport3DModel = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    const url = URL.createObjectURL(file);
+    if (lower.endsWith('.glb') || lower.endsWith('.gltf')) {
+      addImportedModel(file.name, 'glb', url);
+      flashToast(`Modelo 3D "${file.name}" importado!`);
+    } else if (lower.endsWith('.stl')) {
+      addImportedModel(file.name, 'stl', url);
+      flashToast(`Malha STL "${file.name}" importada!`);
+    }
     e.target.value = '';
     setExportMenuOpen(false);
   };
@@ -483,6 +515,14 @@ export const CadStudioWorkspace: React.FC = () => {
                       <Upload className="h-3.5 w-3.5 text-slate-400" />
                       Importar arquivo .forge
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => model3DInputRef.current?.click()}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[#0F3D3E] hover:bg-[#E6F0F0]"
+                    >
+                      <Box className="h-3.5 w-3.5" />
+                      Importar 3D (.GLB / .STL)
+                    </button>
                   </div>
                 </>
               )}
@@ -493,6 +533,13 @@ export const CadStudioWorkspace: React.FC = () => {
               type="file"
               accept=".forge,.json"
               onChange={handleImportFile}
+              className="hidden"
+            />
+            <input
+              ref={model3DInputRef}
+              type="file"
+              accept=".glb,.gltf,.stl"
+              onChange={handleImport3DModel}
               className="hidden"
             />
 
@@ -551,6 +598,24 @@ export const CadStudioWorkspace: React.FC = () => {
                 onClick={() => setTool('draw')}
               >
                 <Pencil className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
+                active={activeTool === 'rect'}
+                label="Desenhar Retângulo 3D"
+                shortcut="R"
+                onClick={() => setTool('rect')}
+              >
+                <Square className="h-4 w-4" />
+              </FloatingToolButton>
+
+              <FloatingToolButton
+                active={activeTool === 'polygon'}
+                label="Polígono 2D Livre → 3D"
+                shortcut="G"
+                onClick={() => setTool('polygon')}
+              >
+                <Pentagon className="h-4 w-4" />
               </FloatingToolButton>
 
               <FloatingToolButton

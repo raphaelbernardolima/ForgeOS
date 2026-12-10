@@ -101,6 +101,46 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().customElements[0].shapeType).toBe('wedge');
   });
 
+  it('supports Multi-Select, Grouping (Ctrl+G), Interactive Rectangle, Polygon 2D->3D, Saved Scenes & Architectural Lights', () => {
+    useStudioStore.getState().addDrawnRectangle([0, 0, 0], [2000, 0, 1500], 220);
+    useStudioStore.getState().addArchitecturalLight();
+
+    const [rect, light] = useStudioStore.getState().customElements;
+    expect(rect.sizeMm).toEqual([2000, 220, 1500]);
+    expect(light.isLightSource).toBe(true);
+
+    // Multi-select + Group
+    useStudioStore.getState().toggleSelectId(rect.id, false);
+    useStudioStore.getState().toggleSelectId(light.id, true);
+    expect(useStudioStore.getState().selectedIds).toHaveLength(2);
+
+    useStudioStore.getState().groupSelectedElements();
+    const groupedRect = useStudioStore.getState().customElements.find((e) => e.id === rect.id);
+    const groupedLight = useStudioStore.getState().customElements.find((e) => e.id === light.id);
+    expect(groupedRect?.groupId).toBeDefined();
+    expect(groupedRect?.groupId).toBe(groupedLight?.groupId);
+
+    // Free Polygon 2D -> 3D Extrude (L-shape 5 vertices)
+    useStudioStore.getState().addPolygonVertex([0, 0]);
+    useStudioStore.getState().addPolygonVertex([2000, 0]);
+    useStudioStore.getState().addPolygonVertex([2000, 1000]);
+    useStudioStore.getState().addPolygonVertex([1000, 1000]);
+    useStudioStore.getState().addPolygonVertex([1000, 2000]);
+    useStudioStore.getState().commitPolygonExtrude(250);
+    const poly = useStudioStore.getState().customElements.find((e) => e.shapeType === 'polygon');
+    expect(poly).toBeDefined();
+    expect(poly?.polygonPointsMm).toHaveLength(5);
+
+    // Saved Camera Scenes + Night Lighting Mood + Walk Mode
+    useStudioStore.getState().saveCameraScene('Fachada', [5, 3, 6], [0, 1, 0]);
+    expect(useStudioStore.getState().savedScenes).toHaveLength(1);
+    useStudioStore.getState().goToCameraScene(useStudioStore.getState().savedScenes[0].id);
+    expect(useStudioStore.getState().pendingCameraTarget?.pos).toEqual([5, 3, 6]);
+
+    useStudioStore.getState().setLightingMood('night');
+    expect(useStudioStore.getState().lightingMood).toBe('night');
+  });
+
   it('supports SketchUp Draw Beam, Array Linear, Mirror X, and Profile Switching', () => {
     useStudioStore.getState().setActiveProfileType('i-beam');
     useStudioStore.getState().addDrawnBeam([0, 40, 0], [2000, 40, 0]);

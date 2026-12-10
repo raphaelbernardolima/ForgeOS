@@ -239,6 +239,29 @@ export function buildPergolaAssembly(config: ParametricModelConfig): CadElement3
     });
   }
 
+  // Warm Architectural Spotlights under Pergola Beams (2700K)
+  [-W * 0.28, W * 0.28].forEach((lx, i) => {
+    els.push({
+      id: `perg-spot-${i + 1}`,
+      name: `Spot Quente 2700K #${i + 1}`,
+      layer: 'hardware',
+      positionMm: [lx, H - 150, 0],
+      sizeMm: [140, 60, 140],
+      rotationRad: [0, 0, 0],
+      material: 'brushed-brass',
+      shapeType: 'cylinder',
+      profileType: 'solid-box',
+      hollowProfile: false,
+      wallThicknessMm: 60,
+      isLightSource: true,
+      lightColorHex: '#FDE68A',
+      lightIntensity: 18,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    });
+  });
+
   return els;
 }
 
@@ -953,6 +976,34 @@ export function buildModernMansionAssembly(config: ParametricModelConfig): CadEl
       isParametric: true,
     });
   }
+
+  // Warm Architectural Facade & Pool Spotlights (2700K) for Night ArchViz
+  const spots: [string, number, number, number][] = [
+    ['Spot Fachada Térreo Esq.', -W * 0.28, slab + H1 - 40, D * 0.28],
+    ['Spot Fachada Térreo Dir.', W * 0.26, slab + H1 - 40, D * 0.28],
+    ['Spot Varanda Suíte Master', W * 0.16, slab + H1 + 280 + H2 - 40, D * 0.34],
+  ];
+  spots.forEach(([name, sx, sy, sz], idx) => {
+    els.push({
+      id: `mansion-spot-${idx + 1}`,
+      name,
+      layer: 'hardware',
+      positionMm: [sx, sy, sz],
+      sizeMm: [160, 50, 160],
+      rotationRad: [0, 0, 0],
+      material: 'brushed-brass',
+      shapeType: 'cylinder',
+      profileType: 'solid-box',
+      hollowProfile: false,
+      wallThicknessMm: 50,
+      isLightSource: true,
+      lightColorHex: '#FDE68A',
+      lightIntensity: 26,
+      visible: true,
+      locked: false,
+      isParametric: true,
+    });
+  });
 
   return els;
 }

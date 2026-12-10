@@ -17,7 +17,7 @@ import {
   buildStairSpineAssembly,
 } from './assemblies';
 
-export type CadShapeType = 'box' | 'cylinder' | 'wedge' | 'sphere';
+export type CadShapeType = 'box' | 'cylinder' | 'wedge' | 'sphere' | 'polygon';
 
 export type CadTemplateId =
   | 'modern-mansion'
@@ -50,6 +50,14 @@ export interface CadElement3D {
   surfaceFinish?: SurfaceFinish;
   /** Geometric primitive shape (defaults to 'box' or extruded metal profile) */
   shapeType?: CadShapeType;
+  /** 2D XZ polygon vertices in mm (centered around positionMm) when shapeType === 'polygon' */
+  polygonPointsMm?: [number, number][];
+  /** Optional group ID linking multiple elements (Ctrl+G) */
+  groupId?: string;
+  /** Marks element as an architectural light fixture emitting real Three.js light */
+  isLightSource?: boolean;
+  lightColorHex?: string;
+  lightIntensity?: number;
   /** Real structural profile cross-section */
   profileType?: MetalProfileType;
   /** True for hollow structural metal tubes; false for solid slabs/motors */

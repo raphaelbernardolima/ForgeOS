@@ -29,14 +29,33 @@ export type StudioTool =
   | 'select'
   | 'draw'
   | 'wall'
+  | 'rect'
+  | 'polygon'
   | 'paint'
   | 'move'
   | 'extrude'
   | 'rotate'
   | 'measure';
 export type RenderMode = 'pbr' | 'clay' | 'stress' | 'xray' | 'wireframe';
+export type LightingMood = 'day' | 'sunset' | 'night';
 export type CameraPreset = 'iso' | 'front' | 'top' | 'right';
 export type AppSurfaceMode = 'studio' | 'erp';
+
+export interface CameraScene {
+  id: string;
+  name: string;
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export interface ImportedModel3D {
+  id: string;
+  name: string;
+  format: 'glb' | 'stl';
+  url: string;
+  positionMm: [number, number, number];
+  scale: number;
+}
 
 interface StudioSnapshot {
   config: ParametricModelConfig;
@@ -60,25 +79,34 @@ export interface StudioState {
   activePaintColorHex: string;
   activePaintFinish: SurfaceFinish;
   renderMode: RenderMode;
+  lightingMood: LightingMood;
   cameraPreset: CameraPreset;
   cameraRevision: number;
   selectedId: string | null;
+  selectedIds: string[];
   snapMm: number;
   showDimensions: boolean;
   showGrid: boolean;
   wireframeMode: boolean;
 
-  // 3D Tape Measure points & Draw Beam start point (millimeters)
+  // 3D Tape Measure, Draw Start & Free Polygon Draft Points (millimeters)
   measurePoints: [number, number, number][];
   drawStartPointMm: [number, number, number] | null;
+  polygonDraftPointsMm: [number, number][];
 
-  // Real-Time Architectural Sun Study, Live 3D Section Cut, Exploded View & Cinema Mode
+  // Saved Camera Scenes (SketchUp Scenes) & Imported External 3D Models (.GLB/.STL)
+  savedScenes: CameraScene[];
+  pendingCameraTarget: { pos: [number, number, number]; target: [number, number, number] } | null;
+  importedModels: ImportedModel3D[];
+
+  // Real-Time Architectural Sun Study, Live 3D Section Cut, Exploded View, Cinema & Walkthrough
   sunStudyEnabled: boolean;
   sunHour: number; // 6 to 18
   sectionCutEnabled: boolean;
   sectionCutHeightMm: number;
   explodeFactor: number; // 0 to 1
   cinemaMode: boolean;
+  walkMode: boolean;
 
   // Undo / Redo history
   past: StudioSnapshot[];
@@ -89,8 +117,12 @@ export interface StudioState {
   setActiveProfileType: (profile: MetalProfileType) => void;
   setActivePaint: (hex: string, finish?: SurfaceFinish) => void;
   setRenderMode: (mode: RenderMode) => void;
+  setLightingMood: (mood: LightingMood) => void;
   setCameraPreset: (preset: CameraPreset) => void;
   setSelectedId: (id: string | null) => void;
+  toggleSelectId: (id: string, multi: boolean) => void;
+  groupSelectedElements: () => void;
+  ungroupSelectedElements: () => void;
   setSnapMm: (mm: number) => void;
   toggleDimensions: () => void;
   toggleGrid: () => void;
@@ -99,12 +131,22 @@ export interface StudioState {
   addMeasurePoint: (pointMm: [number, number, number]) => void;
   clearMeasure: () => void;
   setDrawStartPoint: (pt: [number, number, number] | null) => void;
+  addPolygonVertex: (ptMm: [number, number]) => void;
+  clearPolygonDraft: () => void;
+  commitPolygonExtrude: (heightMm?: number) => void;
   toggleSunStudy: () => void;
   setSunHour: (hour: number) => void;
   toggleSectionCut: () => void;
   setSectionCutHeightMm: (mm: number) => void;
   setExplodeFactor: (factor: number) => void;
   toggleCinemaMode: () => void;
+  toggleWalkMode: () => void;
+  saveCameraScene: (name: string, pos: [number, number, number], target: [number, number, number]) => void;
+  goToCameraScene: (id: string) => void;
+  deleteCameraScene: (id: string) => void;
+  clearPendingCamera: () => void;
+  addImportedModel: (name: string, format: 'glb' | 'stl', url: string) => void;
+  removeImportedModel: (id: string) => void;
   loadProjectSnapshot: (config: ParametricModelConfig, customElements: CadElement3D[]) => void;
   runCopilotPrompt: (prompt: string) => string;
 
@@ -119,6 +161,12 @@ export interface StudioState {
   addCatalogPreset: (presetId: CatalogPresetId) => void;
   addDrawnBeam: (startMm: [number, number, number], endMm: [number, number, number]) => void;
   addDrawnWall: (startMm: [number, number, number], endMm: [number, number, number]) => void;
+  addDrawnRectangle: (
+    cornerAMm: [number, number, number],
+    cornerBMm: [number, number, number],
+    heightMm?: number,
+  ) => void;
+  addArchitecturalLight: () => void;
   paintElement: (id: string, hex?: string, finish?: SurfaceFinish) => void;
   clearElementCustomColor: (id: string) => void;
   alignSelectedToFloor: () => void;
@@ -238,9 +286,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     activePaintColorHex: '#89CFF0',
     activePaintFinish: 'satin',
     renderMode: 'pbr',
+    lightingMood: 'day',
     cameraPreset: 'iso',
     cameraRevision: 0,
     selectedId: null,
+    selectedIds: [],
     snapMm: 50,
     showDimensions: true,
     showGrid: true,
@@ -248,6 +298,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     measurePoints: [],
     drawStartPointMm: null,
+    polygonDraftPointsMm: [],
+
+    savedScenes: [],
+    pendingCameraTarget: null,
+    importedModels: [],
 
     sunStudyEnabled: false,
     sunHour: 10.5,
@@ -255,6 +310,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     sectionCutHeightMm: 1600,
     explodeFactor: 0,
     cinemaMode: false,
+    walkMode: false,
 
     past: [],
     future: [],
@@ -264,7 +320,10 @@ export const useStudioStore = create<StudioState>((set, get) => {
         activeTool,
         measurePoints: activeTool === 'measure' ? s.measurePoints : [],
         drawStartPointMm:
-          activeTool === 'draw' || activeTool === 'wall' ? s.drawStartPointMm : null,
+          activeTool === 'draw' || activeTool === 'wall' || activeTool === 'rect'
+            ? s.drawStartPointMm
+            : null,
+        polygonDraftPointsMm: activeTool === 'polygon' ? s.polygonDraftPointsMm : [],
       })),
     setActiveProfileType: (activeProfileType) => set({ activeProfileType }),
     setActivePaint: (hex, finish) =>
@@ -274,9 +333,67 @@ export const useStudioStore = create<StudioState>((set, get) => {
       })),
     setRenderMode: (renderMode) =>
       set({ renderMode, wireframeMode: renderMode === 'wireframe' }),
+    setLightingMood: (lightingMood) => set({ lightingMood }),
     setCameraPreset: (cameraPreset) =>
-      set((s) => ({ cameraPreset, cameraRevision: s.cameraRevision + 1 })),
-    setSelectedId: (selectedId) => set({ selectedId }),
+      set((s) => ({
+        cameraPreset,
+        cameraRevision: s.cameraRevision + 1,
+        pendingCameraTarget: null,
+      })),
+    setSelectedId: (selectedId) =>
+      set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
+    toggleSelectId: (id, multi) => {
+      const { parametricElements, customElements, selectedIds } = get();
+      const all = [...parametricElements, ...customElements];
+      const clicked = all.find((e) => e.id === id);
+      const groupMembers = clicked?.groupId
+        ? all.filter((e) => e.groupId === clicked.groupId).map((e) => e.id)
+        : [id];
+
+      if (!multi) {
+        set({ selectedId: id, selectedIds: groupMembers });
+        return;
+      }
+
+      const exists = selectedIds.includes(id);
+      const next = exists
+        ? selectedIds.filter((x) => !groupMembers.includes(x))
+        : Array.from(new Set([...selectedIds, ...groupMembers]));
+      set({ selectedId: next[next.length - 1] ?? null, selectedIds: next });
+    },
+    groupSelectedElements: () => {
+      const { selectedIds } = get();
+      if (selectedIds.length < 2) return;
+      const pool = resolveEditablePool(selectedIds[0]);
+      const history = pushHistory();
+      const groupId = `grp-${Date.now()}`;
+      const nextCustom = pool.customElements.map((el) =>
+        selectedIds.includes(el.id) ? { ...el, groupId } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
+    ungroupSelectedElements: () => {
+      const { selectedIds } = get();
+      if (selectedIds.length === 0) return;
+      const pool = resolveEditablePool(selectedIds[0]);
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el) =>
+        selectedIds.includes(el.id) ? { ...el, groupId: undefined } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
     setSnapMm: (snapMm) => set({ snapMm }),
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
@@ -305,6 +422,61 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     clearMeasure: () => set({ measurePoints: [] }),
     setDrawStartPoint: (drawStartPointMm) => set({ drawStartPointMm }),
+    addPolygonVertex: (ptMm) =>
+      set((s) => ({ polygonDraftPointsMm: [...s.polygonDraftPointsMm, ptMm] })),
+    clearPolygonDraft: () => set({ polygonDraftPointsMm: [] }),
+    commitPolygonExtrude: (heightMm = 200) => {
+      const { polygonDraftPointsMm, customElements, config } = get();
+      if (polygonDraftPointsMm.length < 3) return;
+
+      const history = pushHistory();
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const [x, z] of polygonDraftPointsMm) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z;
+        if (z > maxZ) maxZ = z;
+      }
+      const cx = (minX + maxX) / 2;
+      const cz = (minZ + maxZ) / 2;
+      const localPts: [number, number][] = polygonDraftPointsMm.map(([x, z]) => [
+        Math.round(x - cx),
+        Math.round(z - cz),
+      ]);
+
+      const h = Math.max(40, Math.round(heightMm));
+      const newPoly: CadElement3D = {
+        id: `custom-poly-${Date.now()}`,
+        name: `Polígono 3D (${polygonDraftPointsMm.length} vértices)`,
+        layer: 'custom',
+        positionMm: [Math.round(cx), Math.round(h / 2), Math.round(cz)],
+        sizeMm: [Math.max(100, Math.round(maxX - minX)), h, Math.max(100, Math.round(maxZ - minZ))],
+        rotationRad: [0, 0, 0],
+        material: config.material,
+        shapeType: 'polygon',
+        polygonPointsMm: localPts,
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: h,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+
+      const nextCustom = [...customElements, newPoly];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newPoly.id,
+        selectedIds: [newPoly.id],
+        polygonDraftPointsMm: [],
+        activeTool: 'move',
+      });
+    },
 
     toggleSunStudy: () => set((s) => ({ sunStudyEnabled: !s.sunStudyEnabled })),
     setSunHour: (sunHour) => set({ sunHour: Math.max(6, Math.min(18, sunHour)) }),
@@ -313,7 +485,41 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ sectionCutHeightMm: Math.max(200, Math.min(5000, sectionCutHeightMm)) }),
     setExplodeFactor: (explodeFactor) =>
       set({ explodeFactor: Math.max(0, Math.min(1, explodeFactor)) }),
-    toggleCinemaMode: () => set((s) => ({ cinemaMode: !s.cinemaMode })),
+    toggleCinemaMode: () => set((s) => ({ cinemaMode: !s.cinemaMode, walkMode: false })),
+    toggleWalkMode: () => set((s) => ({ walkMode: !s.walkMode, cinemaMode: false })),
+
+    saveCameraScene: (name, position, target) =>
+      set((s) => ({
+        savedScenes: [
+          ...s.savedScenes,
+          { id: `scene-${Date.now()}`, name: name.trim() || `Cena ${s.savedScenes.length + 1}`, position, target },
+        ],
+      })),
+    goToCameraScene: (id) => {
+      const scene = get().savedScenes.find((sc) => sc.id === id);
+      if (!scene) return;
+      set({ pendingCameraTarget: { pos: scene.position, target: scene.target } });
+    },
+    deleteCameraScene: (id) =>
+      set((s) => ({ savedScenes: s.savedScenes.filter((sc) => sc.id !== id) })),
+    clearPendingCamera: () => set({ pendingCameraTarget: null }),
+
+    addImportedModel: (name, format, url) =>
+      set((s) => ({
+        importedModels: [
+          ...s.importedModels,
+          {
+            id: `imp-${Date.now()}`,
+            name,
+            format,
+            url,
+            positionMm: [0, 0, 1200],
+            scale: 1,
+          },
+        ],
+      })),
+    removeImportedModel: (id) =>
+      set((s) => ({ importedModels: s.importedModels.filter((m) => m.id !== id) })),
     loadProjectSnapshot: (nextConfig, nextCustom) => {
       const history = pushHistory();
       persistSnapshot({ config: nextConfig, customElements: nextCustom });
@@ -503,6 +709,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
           y: 2200,
           mat: 'brushed-brass',
         },
+        polygon: {
+          name: `Polígono #${idx}`,
+          size: [1500, 200, 1500],
+          y: 100,
+          mat: config.material,
+        },
       };
 
       const d = defaults[shape];
@@ -659,7 +871,81 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...history,
         customElements: nextCustom,
         selectedId: newWall.id,
+        selectedIds: [newWall.id],
         drawStartPointMm: null,
+      });
+    },
+
+    addDrawnRectangle: (cornerAMm, cornerBMm, heightMm = 200) => {
+      const w = Math.abs(cornerBMm[0] - cornerAMm[0]);
+      const d = Math.abs(cornerBMm[2] - cornerAMm[2]);
+      if (w < 60 || d < 60) return;
+
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const h = Math.max(30, Math.round(heightMm));
+      const newRect: CadElement3D = {
+        id: `custom-rect-${Date.now()}`,
+        name: `Laje / Bloco (${Math.round(w)}×${Math.round(d)}mm)`,
+        layer: 'custom',
+        positionMm: [
+          Math.round((cornerAMm[0] + cornerBMm[0]) / 2),
+          Math.round(h / 2),
+          Math.round((cornerAMm[2] + cornerBMm[2]) / 2),
+        ],
+        sizeMm: [Math.round(w), h, Math.round(d)],
+        rotationRad: [0, 0, 0],
+        material: config.material,
+        shapeType: 'box',
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: h,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newRect];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newRect.id,
+        selectedIds: [newRect.id],
+        drawStartPointMm: null,
+      });
+    },
+
+    addArchitecturalLight: () => {
+      const history = pushHistory();
+      const { customElements, config } = get();
+      const idx = customElements.length + 1;
+      const newLight: CadElement3D = {
+        id: `custom-light-${Date.now()}`,
+        name: `Spot Quente 2700K #${idx}`,
+        layer: 'custom',
+        positionMm: [0, 2600, 600],
+        sizeMm: [160, 60, 160],
+        rotationRad: [0, 0, 0],
+        material: 'brushed-brass',
+        shapeType: 'cylinder',
+        profileType: 'solid-box',
+        hollowProfile: false,
+        wallThicknessMm: 60,
+        isLightSource: true,
+        lightColorHex: '#FDE68A',
+        lightIntensity: 24,
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, newLight];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: newLight.id,
+        selectedIds: [newLight.id],
+        activeTool: 'move',
       });
     },
 

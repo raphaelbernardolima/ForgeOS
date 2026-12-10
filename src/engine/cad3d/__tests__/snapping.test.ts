@@ -52,4 +52,23 @@ describe('snapPoint3D (Magnetic Vertex Snap & Axis Lock)', () => {
     expect(res.snapKind).toBe('midpoint');
     expect(res.pointMm).toEqual([1000, 0, 600]);
   });
+
+  it('snaps magnetically to Construction Guide endpoints and midpoints', () => {
+    const guides = [
+      {
+        id: 'guide-1',
+        startMm: [-2000, 0, -2000] as [number, number, number],
+        endMm: [-1000, 0, -2000] as [number, number, number],
+        kind: 'line' as const,
+        label: '1.00 m',
+      },
+    ];
+    const endSnap = snapPoint3D([-1960, 0, -1970], [], 50, 'none', null, 180, guides);
+    expect(endSnap.snapKind).toBe('vertex');
+    expect(endSnap.pointMm).toEqual([-2000, 0, -2000]);
+
+    const midSnap = snapPoint3D([-1480, 0, -2030], [], 50, 'none', null, 180, guides);
+    expect(midSnap.snapKind).toBe('midpoint');
+    expect(midSnap.pointMm).toEqual([-1500, 0, -2000]);
+  });
 });

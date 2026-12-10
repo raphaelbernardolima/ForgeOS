@@ -13,9 +13,9 @@ import {
   METAL_PROFILES,
   SHOWROOM_TEMPLATES,
   booleanIntersect3D,
-  booleanSubtract3D,
   booleanUnion3D,
   buildParametricScene,
+  computeFacePushPullPatch,
   createCatalogElement,
   cutOpeningInWall,
   decodeSceneFromHash,
@@ -24,6 +24,8 @@ import {
   type CadShapeType,
   type CadTemplateId,
   type CatalogPresetId,
+  type ConstructionGuide3D,
+  type CsgBooleanOp,
   type DisplayUnit,
   type IfcClassType,
   type LathePreset,
@@ -120,6 +122,8 @@ export interface StudioState {
 
   // 3D Tape Measure, Draw Start & Free Polygon Draft Points (millimeters)
   measurePoints: [number, number, number][];
+  constructionGuides: ConstructionGuide3D[];
+  showGuides: boolean;
   drawStartPointMm: [number, number, number] | null;
   polygonDraftPointsMm: [number, number][];
   arcDraftPointsMm: [number, number, number][];
@@ -174,6 +178,25 @@ export interface StudioState {
   zoomExtents: () => void;
   addMeasurePoint: (pointMm: [number, number, number]) => void;
   clearMeasure: () => void;
+  addConstructionGuide: (
+    startMm: [number, number, number],
+    endMm: [number, number, number],
+    kind?: 'line' | 'angle',
+    label?: string,
+  ) => void;
+  addProtractorGuide: (
+    originMm: [number, number, number],
+    angleDeg: number,
+    lengthMm?: number,
+  ) => void;
+  clearConstructionGuides: () => void;
+  toggleGuidesVisibility: () => void;
+  pushPullElementFace: (
+    id: string,
+    faceAxis: 0 | 1 | 2,
+    faceSign: 1 | -1,
+    deltaMm: number,
+  ) => void;
   setDrawStartPoint: (pt: [number, number, number] | null) => void;
   addPolygonVertex: (ptMm: [number, number]) => void;
   clearPolygonDraft: () => void;
@@ -406,6 +429,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     wireframeMode: false,
 
     measurePoints: [],
+    constructionGuides: [],
+    showGuides: true,
     drawStartPointMm: null,
     polygonDraftPointsMm: [],
     arcDraftPointsMm: [],
@@ -647,6 +672,60 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }),
 
     clearMeasure: () => set({ measurePoints: [] }),
+    addConstructionGuide: (startMm, endMm, kind = 'line', label) =>
+      set((s) => ({
+        showGuides: true,
+        constructionGuides: [
+          ...s.constructionGuides,
+          {
+            id: `guide-${Date.now()}-${s.constructionGuides.length + 1}`,
+            startMm: [...startMm] as [number, number, number],
+            endMm: [...endMm] as [number, number, number],
+            kind,
+            label,
+          },
+        ],
+      })),
+    addProtractorGuide: (originMm, angleDeg, lengthMm = 5000) => {
+      const rad = (angleDeg * Math.PI) / 180;
+      const endMm: [number, number, number] = [
+        Math.round(originMm[0] + Math.cos(rad) * lengthMm),
+        originMm[1],
+        Math.round(originMm[2] - Math.sin(rad) * lengthMm),
+      ];
+      get().addConstructionGuide(originMm, endMm, 'angle', `${angleDeg}°`);
+    },
+    clearConstructionGuides: () => set({ constructionGuides: [] }),
+    toggleGuidesVisibility: () => set((s) => ({ showGuides: !s.showGuides })),
+    pushPullElementFace: (id, faceAxis, faceSign, deltaMm) => {
+      if (Math.abs(deltaMm) < 1) return;
+      const pool = resolveEditablePool(id);
+      const idx = pool.customElements.findIndex((e) => e.id === id);
+      if (idx === -1 || pool.customElements[idx].locked) return;
+
+      const src = pool.customElements[idx];
+      const patch = computeFacePushPullPatch(src, faceAxis, faceSign, deltaMm);
+      if (patch.appliedDeltaMm === 0) return;
+
+      const compId = src.componentId;
+      const history = pushHistory();
+      const nextCustom = pool.customElements.map((el, i) => {
+        if (i === idx) {
+          return { ...el, sizeMm: patch.sizeMm, positionMm: patch.positionMm };
+        }
+        if (compId && el.componentId === compId) {
+          return { ...el, sizeMm: [...patch.sizeMm] as [number, number, number] };
+        }
+        return el;
+      });
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
+      });
+    },
     setDrawStartPoint: (drawStartPointMm) => set({ drawStartPointMm }),
     addPolygonVertex: (ptMm) =>
       set((s) => ({ polygonDraftPointsMm: [...s.polygonDraftPointsMm, ptMm] })),
@@ -1000,6 +1079,12 @@ export const useStudioStore = create<StudioState>((set, get) => {
           size: [2000, 900, 600],
           y: 450,
           mat: 'brushed-brass',
+        },
+        'csg-mesh': {
+          name: `Sólido Booleano #${idx}`,
+          size: [1000, 1000, 1000],
+          y: 500,
+          mat: config.material,
         },
       };
 
@@ -1433,7 +1518,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
 
-    runBooleanOp: (op) => {
+    runBooleanOp: (op: CsgBooleanOp) => {
       const { selectedIds } = get();
       if (selectedIds.length < 2) return false;
       const pool = resolveEditablePool(selectedIds[0]);
@@ -1441,30 +1526,53 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const b = pool.customElements.find((e) => e.id === selectedIds[1]);
       if (!a || !b) return false;
 
-      let resultPieces: CadElement3D[] = [];
-      if (op === 'subtract') {
-        const sub = booleanSubtract3D(a, b);
-        if (!sub) return false;
-        resultPieces = sub;
-      } else if (op === 'intersect') {
-        const inter = booleanIntersect3D(a, b);
-        if (!inter) return false;
-        resultPieces = [inter];
-      } else {
-        resultPieces = [booleanUnion3D(a, b)];
-      }
+      // True non-destructive BVH-CSG Mesh Boolean (supports cylinders, spheres, curved walls, arches & recursive CSG!)
+      const opLabel = op === 'subtract' ? 'Subtração' : op === 'intersect' ? 'Interseção' : 'União';
+      const csgElement: CadElement3D = {
+        ...a,
+        id: `csg-${op}-${Date.now()}`,
+        name: `${a.name} (${opLabel} 3D)`,
+        positionMm: [...a.positionMm] as [number, number, number],
+        sizeMm:
+          op === 'union'
+            ? booleanUnion3D(a, b).sizeMm
+            : op === 'intersect'
+              ? (booleanIntersect3D(a, b)?.sizeMm ?? ([...a.sizeMm] as [number, number, number]))
+              : ([...a.sizeMm] as [number, number, number]),
+        rotationRad: [0, 0, 0],
+        shapeType: 'csg-mesh',
+        csgRecipe: {
+          op,
+          base: {
+            ...a,
+            positionMm: [...a.positionMm] as [number, number, number],
+            sizeMm: [...a.sizeMm] as [number, number, number],
+            rotationRad: [...a.rotationRad] as [number, number, number],
+          },
+          tool: {
+            ...b,
+            positionMm: [...b.positionMm] as [number, number, number],
+            sizeMm: [...b.sizeMm] as [number, number, number],
+            rotationRad: [...b.rotationRad] as [number, number, number],
+          },
+        },
+        profileType: 'solid-box',
+        hollowProfile: false,
+        locked: false,
+        isParametric: false,
+      };
 
       const history = pushHistory();
       const remaining = pool.customElements.filter((e) => e.id !== a.id && e.id !== b.id);
-      const nextCustom = [...remaining, ...resultPieces];
+      const nextCustom = [...remaining, csgElement];
       persistSnapshot({ config: pool.config, customElements: nextCustom });
       set({
         ...history,
         config: pool.config,
         parametricElements: pool.parametricElements,
         customElements: nextCustom,
-        selectedId: resultPieces[0]?.id ?? null,
-        selectedIds: resultPieces.map((p) => p.id),
+        selectedId: csgElement.id,
+        selectedIds: [csgElement.id],
       });
       return true;
     },

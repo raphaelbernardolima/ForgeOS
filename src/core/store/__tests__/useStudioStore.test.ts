@@ -344,10 +344,38 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(tube).toBeDefined();
     expect(tube!.tubeRadiusMm).toBe(50);
 
-    // Solid Tools Boolean Intersect
+    // Solid Tools Boolean Union produces non-destructive csg-mesh with csgRecipe
     useStudioStore.getState().setSelectedId(b1.id);
     useStudioStore.getState().toggleSelectId(useStudioStore.getState().customElements[1].id, true);
     const ok = useStudioStore.getState().runBooleanOp('union');
     expect(ok).toBe(true);
+    const csgEl = useStudioStore.getState().customElements.find((e) => e.shapeType === 'csg-mesh');
+    expect(csgEl).toBeDefined();
+    expect(csgEl?.csgRecipe?.op).toBe('union');
+  });
+
+  it('supports Real Single-Face Push/Pull (P) and Persistent Construction Guides / Protractor (T)', () => {
+    useStudioStore.getState().addFreeformElement('box');
+    const el = useStudioStore.getState().customElements[0];
+    const origMinX = el.positionMm[0] - el.sizeMm[0] / 2;
+    const origWidth = el.sizeMm[0];
+
+    useStudioStore.getState().pushPullElementFace(el.id, 0, 1, 300);
+    const pulled = useStudioStore.getState().customElements.find((e) => e.id === el.id)!;
+    expect(pulled.sizeMm[0]).toBe(origWidth + 300);
+    // Opposite (-X) face stays anchored!
+    expect(pulled.positionMm[0] - pulled.sizeMm[0] / 2).toBe(origMinX);
+
+    // Construction Guides & Protractor
+    useStudioStore.getState().addConstructionGuide([0, 0, 0], [2000, 0, 0], 'line', '2.00 m');
+    useStudioStore.getState().addProtractorGuide([0, 0, 0], 45, 3000);
+    expect(useStudioStore.getState().constructionGuides.length).toBe(2);
+    expect(useStudioStore.getState().constructionGuides[1].kind).toBe('angle');
+    expect(useStudioStore.getState().constructionGuides[1].label).toContain('45°');
+
+    useStudioStore.getState().toggleGuidesVisibility();
+    expect(useStudioStore.getState().showGuides).toBe(false);
+    useStudioStore.getState().clearConstructionGuides();
+    expect(useStudioStore.getState().constructionGuides.length).toBe(0);
   });
 });

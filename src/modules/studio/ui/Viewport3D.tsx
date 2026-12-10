@@ -17,7 +17,6 @@ import {
   TransformControls,
 } from '@react-three/drei';
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   BookmarkPlus,
@@ -42,10 +41,10 @@ import {
   CAD_MATERIALS,
   SURFACE_FINISHES,
   analyzeStructure,
+  buildElementBufferGeometry,
   computeMeasure3D,
   formatLength,
   getProceduralPbrTextures,
-  getProfile2DPolygonMm,
   parseMeasurementInput,
   snapPoint3D,
   type AxisLock,
@@ -75,292 +74,38 @@ function toolToGizmoMode(tool: StudioTool): 'translate' | 'scale' | 'rotate' | n
   return null;
 }
 
-function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry | null {
-  return useMemo(() => {
-    if (
-      element.shapeType === 'polygon' &&
-      element.polygonPointsMm &&
-      element.polygonPointsMm.length >= 3
-    ) {
-      const shape = new THREE.Shape();
-      element.polygonPointsMm.forEach(([x, z], idx) => {
-        if (idx === 0) shape.moveTo(x * MM_TO_M, -z * MM_TO_M);
-        else shape.lineTo(x * MM_TO_M, -z * MM_TO_M);
-      });
-      shape.closePath();
-      const bevelM = Math.min((element.bevelMm ?? 0) * MM_TO_M, element.sizeMm[1] * MM_TO_M * 0.25);
-      const geom = new THREE.ExtrudeGeometry(shape, {
-        depth: element.sizeMm[1] * MM_TO_M,
-        bevelEnabled: bevelM > 0.001,
-        bevelThickness: bevelM,
-        bevelSize: bevelM,
-        bevelSegments: 3,
-      });
-      geom.rotateX(-Math.PI / 2);
-      geom.center();
-      return geom;
-    }
+function useProfileGeometry(element: CadElement3D): THREE.BufferGeometry {
+  return useMemo(
+    () => buildElementBufferGeometry(element),
+    [
+      element.shapeType,
+      element.profileType,
+      element.sizeMm,
+      element.wallThicknessMm,
+      element.bevelMm,
+      element.lathePreset,
+      element.arcControlPointMm,
+      element.arcEndPointMm,
+      element.sweepPathMm,
+      element.tubeRadiusMm,
+      element.terrainHeightsMm,
+      element.csgRecipe,
+    ],
+  );
+}
 
-    if (element.shapeType === 'wedge') {
-      const [wMm, hMm, dMm] = element.sizeMm;
-      const w = wMm * MM_TO_M;
-      const h = hMm * MM_TO_M;
-      const d = dMm * MM_TO_M;
-      const shape = new THREE.Shape();
-      shape.moveTo(-w / 2, -h / 2);
-      shape.lineTo(w / 2, -h / 2);
-      shape.lineTo(0, h / 2);
-      shape.closePath();
-      const geom = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
-      geom.center();
-      return geom;
-    }
+interface HoveredFaceInfo {
+  axis: 0 | 1 | 2;
+  sign: 1 | -1;
+}
 
-    if (element.shapeType === 'arch') {
-      const [wMm, hMm, dMm] = element.sizeMm;
-      const w = wMm * MM_TO_M;
-      const h = hMm * MM_TO_M;
-      const d = dMm * MM_TO_M;
-      const halfW = w / 2;
-      const halfH = h / 2;
-      const pillarW = Math.max(w * 0.2, 0.08);
-      const innerR = Math.max(halfW - pillarW, 0.05);
-      const archCenterY = Math.min(halfH - pillarW - innerR, halfH * 0.15);
-
-      const shape = new THREE.Shape();
-      shape.moveTo(-halfW, -halfH);
-      shape.lineTo(-halfW, halfH);
-      shape.lineTo(halfW, halfH);
-      shape.lineTo(halfW, -halfH);
-      shape.lineTo(innerR, -halfH);
-      shape.lineTo(innerR, archCenterY);
-      shape.absarc(0, archCenterY, innerR, 0, Math.PI, false);
-      shape.lineTo(-innerR, -halfH);
-      shape.closePath();
-
-      const bevelM = Math.min((element.bevelMm ?? 0) * MM_TO_M, d * 0.25);
-      const geom = new THREE.ExtrudeGeometry(shape, {
-        depth: d,
-        bevelEnabled: bevelM > 0.001,
-        bevelThickness: bevelM,
-        bevelSize: bevelM,
-        bevelSegments: 3,
-        curveSegments: 24,
-      });
-      geom.center();
-      return geom;
-    }
-
-    if (element.shapeType === 'stairs') {
-      const [wMm, hMm, dMm] = element.sizeMm;
-      const w = wMm * MM_TO_M;
-      const h = hMm * MM_TO_M;
-      const d = dMm * MM_TO_M;
-      const steps = 8;
-      const stepRun = d / steps;
-      const stepRise = h / steps;
-
-      const shape = new THREE.Shape();
-      shape.moveTo(-d / 2, -h / 2);
-      shape.lineTo(d / 2, -h / 2);
-      for (let i = 0; i < steps; i++) {
-        const xRight = d / 2 - i * stepRun;
-        const yTop = -h / 2 + (steps - i) * stepRise;
-        shape.lineTo(xRight, yTop);
-        shape.lineTo(xRight - stepRun, yTop);
-      }
-      shape.closePath();
-
-      const geom = new THREE.ExtrudeGeometry(shape, { depth: w, bevelEnabled: false });
-      geom.rotateY(Math.PI / 2);
-      geom.center();
-      return geom;
-    }
-
-    if (element.shapeType === 'terrain') {
-      const [wMm, , dMm] = element.sizeMm;
-      const geom = new THREE.PlaneGeometry(wMm * MM_TO_M, dMm * MM_TO_M, 8, 8);
-      geom.rotateX(-Math.PI / 2);
-      const posAttr = geom.attributes.position;
-      const heights = element.terrainHeightsMm ?? [];
-      for (let i = 0; i < posAttr.count; i++) {
-        const hMm = heights[i] ?? 0;
-        posAttr.setY(i, hMm * MM_TO_M);
-      }
-      posAttr.needsUpdate = true;
-      geom.computeVertexNormals();
-      return geom;
-    }
-
-    if (element.shapeType === 'lathe') {
-      const [wMm, hMm, dMm] = element.sizeMm;
-      const r = (Math.min(wMm, dMm) / 2) * MM_TO_M;
-      const h = hMm * MM_TO_M;
-      const preset = element.lathePreset ?? 'vase';
-
-      const profileNorm: [number, number][] =
-        preset === 'column'
-          ? [
-              [1.0, 0.0],
-              [1.0, 0.08],
-              [0.78, 0.12],
-              [0.72, 0.16],
-              [0.68, 0.84],
-              [0.74, 0.88],
-              [0.98, 0.93],
-              [1.0, 1.0],
-            ]
-          : preset === 'dome'
-            ? Array.from({ length: 12 }, (_, i) => {
-                const t = i / 11;
-                const ang = t * (Math.PI / 2);
-                return [Math.cos(ang), Math.sin(ang)] as [number, number];
-              })
-            : preset === 'pedestal'
-              ? [
-                  [0.65, 0.0],
-                  [0.65, 0.06],
-                  [0.24, 0.14],
-                  [0.18, 0.88],
-                  [1.0, 0.92],
-                  [1.0, 1.0],
-                  [0.0, 1.0],
-                ]
-              : [
-                  [0.42, 0.0],
-                  [0.52, 0.08],
-                  [0.98, 0.34],
-                  [0.92, 0.58],
-                  [0.44, 0.78],
-                  [0.58, 0.94],
-                  [0.62, 1.0],
-                ];
-
-      const pts = profileNorm.map(([rx, ry]) => new THREE.Vector2(rx * r, (ry - 0.5) * h));
-      const geom = new THREE.LatheGeometry(pts, 32);
-      geom.computeVertexNormals();
-      return geom;
-    }
-
-    if (element.shapeType === 'arc-wall') {
-      const [spanMm, hMm, thickMm] = element.sizeMm;
-      const ctrl = element.arcControlPointMm ?? [spanMm / 2, -650];
-      const end = element.arcEndPointMm ?? [spanMm, 0];
-      const curve = new THREE.QuadraticBezierCurve(
-        new THREE.Vector2(0, 0),
-        new THREE.Vector2(ctrl[0] * MM_TO_M, -ctrl[1] * MM_TO_M),
-        new THREE.Vector2(end[0] * MM_TO_M, -end[1] * MM_TO_M),
-      );
-      const halfT = Math.max(0.03, (thickMm / 2) * MM_TO_M);
-      const steps = 24;
-      const leftPts: THREE.Vector2[] = [];
-      const rightPts: THREE.Vector2[] = [];
-
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const p = curve.getPoint(t);
-        const tan = curve.getTangent(t).normalize();
-        const nx = -tan.y;
-        const ny = tan.x;
-        leftPts.push(new THREE.Vector2(p.x + nx * halfT, p.y + ny * halfT));
-        rightPts.push(new THREE.Vector2(p.x - nx * halfT, p.y - ny * halfT));
-      }
-
-      const shape = new THREE.Shape();
-      leftPts.forEach((p, i) => (i === 0 ? shape.moveTo(p.x, p.y) : shape.lineTo(p.x, p.y)));
-      for (let i = rightPts.length - 1; i >= 0; i--) {
-        shape.lineTo(rightPts[i].x, rightPts[i].y);
-      }
-      shape.closePath();
-
-      const bevelM = Math.min((element.bevelMm ?? 0) * MM_TO_M, halfT * 0.45);
-      const geom = new THREE.ExtrudeGeometry(shape, {
-        depth: hMm * MM_TO_M,
-        bevelEnabled: bevelM > 0.001,
-        bevelThickness: bevelM,
-        bevelSize: bevelM,
-        bevelSegments: 2,
-      });
-      geom.rotateX(-Math.PI / 2);
-      geom.translate(0, -(hMm * MM_TO_M) / 2, 0);
-      return geom;
-    }
-
-    if (element.shapeType === 'tube-sweep') {
-      const rawPts =
-        element.sweepPathMm && element.sweepPathMm.length >= 2
-          ? element.sweepPathMm
-          : [
-              [0, 0, 0],
-              [900, 400, 0],
-              [1800, 0, 500],
-            ];
-      const curve = new THREE.CatmullRomCurve3(
-        rawPts.map(([x, y, z]) => new THREE.Vector3(x * MM_TO_M, y * MM_TO_M, z * MM_TO_M)),
-      );
-      const radius = Math.max(0.015, (element.tubeRadiusMm ?? 45) * MM_TO_M);
-      return new THREE.TubeGeometry(curve, Math.max(24, rawPts.length * 16), radius, 16, false);
-    }
-
-    // Real Shapr3D-style Rounded / Beveled Box when bevelMm > 0
-    if (
-      (element.bevelMm ?? 0) > 0 &&
-      (!element.shapeType || element.shapeType === 'box') &&
-      (!element.profileType || element.profileType === 'solid-box' || element.profileType === 'metalon-square' || element.profileType === 'metalon-rect')
-    ) {
-      const [wMm, hMm, dMm] = element.sizeMm;
-      const w = wMm * MM_TO_M;
-      const h = hMm * MM_TO_M;
-      const d = dMm * MM_TO_M;
-      const maxR = Math.min(w, h, d) * 0.42;
-      const r = Math.min((element.bevelMm ?? 0) * MM_TO_M, maxR);
-      if (r > 0.001) {
-        return new RoundedBoxGeometry(w, h, d, 4, r);
-      }
-    }
-
-    const p = element.profileType;
-    if (p !== 'angle-l' && p !== 'channel-u' && p !== 'i-beam') return null;
-
-    const [wMm, hMm, dMm] = element.sizeMm;
-    const isHorizontalX = wMm >= hMm && wMm >= dMm;
-    const secW = isHorizontalX ? hMm : wMm;
-    const secD = dMm;
-    const lenMm = isHorizontalX ? wMm : hMm;
-
-    const poly = getProfile2DPolygonMm(p, secW, secD, element.wallThicknessMm);
-    const shape = new THREE.Shape();
-    poly.forEach(([x, y], idx) => {
-      if (idx === 0) shape.moveTo(x * MM_TO_M, y * MM_TO_M);
-      else shape.lineTo(x * MM_TO_M, y * MM_TO_M);
-    });
-    shape.closePath();
-
-    const geom = new THREE.ExtrudeGeometry(shape, {
-      depth: lenMm * MM_TO_M,
-      bevelEnabled: false,
-    });
-    geom.center();
-
-    if (isHorizontalX) {
-      geom.rotateY(Math.PI / 2);
-    } else {
-      geom.rotateX(Math.PI / 2);
-    }
-    return geom;
-  }, [
-    element.shapeType,
-    element.profileType,
-    element.sizeMm,
-    element.wallThicknessMm,
-    element.bevelMm,
-    element.lathePreset,
-    element.arcControlPointMm,
-    element.arcEndPointMm,
-    element.sweepPathMm,
-    element.tubeRadiusMm,
-    element.terrainHeightsMm,
-  ]);
+function normalToBoxFace(normal: THREE.Vector3): HoveredFaceInfo {
+  const ax = Math.abs(normal.x);
+  const ay = Math.abs(normal.y);
+  const az = Math.abs(normal.z);
+  if (ax >= ay && ax >= az) return { axis: 0, sign: normal.x >= 0 ? 1 : -1 };
+  if (ay >= ax && ay >= az) return { axis: 1, sign: normal.y >= 0 ? 1 : -1 };
+  return { axis: 2, sign: normal.z >= 0 ? 1 : -1 };
 }
 
 interface CadMeshProps {
@@ -378,6 +123,7 @@ interface CadMeshProps {
   drawMode: boolean;
   paintMode: boolean;
   eyedropperMode: boolean;
+  pushPullFaceMode: boolean;
   clippingPlanes: THREE.Plane[];
   onSelect: (id: string, multi: boolean) => void;
   onContextMenu: (id: string, name: string, clientX: number, clientY: number) => void;
@@ -385,6 +131,7 @@ interface CadMeshProps {
   onSampleColor: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
   onDraggingChange: (dragging: boolean) => void;
+  onPushPullFace: (id: string, faceAxis: 0 | 1 | 2, faceSign: 1 | -1, deltaMm: number) => void;
   onCommitTransform: (
     id: string,
     patch: {
@@ -418,6 +165,7 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   drawMode,
   paintMode,
   eyedropperMode,
+  pushPullFaceMode,
   clippingPlanes,
   onSelect,
   onContextMenu,
@@ -425,12 +173,20 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
   onSampleColor,
   onMeasureClick,
   onDraggingChange,
+  onPushPullFace,
   onCommitTransform,
   onAltClone,
 }) => {
   const meshRef = useRef<THREE.Mesh | null>(null);
   const altHeldRef = useRef(false);
+  const faceDragCleanupRef = useRef<(() => void) | null>(null);
   const [hovered, setHovered] = useState(false);
+  const [hoveredFace, setHoveredFace] = useState<HoveredFaceInfo | null>(null);
+  const [faceDrag, setFaceDrag] = useState<{
+    axis: 0 | 1 | 2;
+    sign: 1 | -1;
+    deltaMm: number;
+  } | null>(null);
   const [liveHudText, setLiveHudText] = useState<string | null>(null);
   const mat = CAD_MATERIALS[element.material];
   const extrudedGeometry = useProfileGeometry(element);
@@ -504,6 +260,7 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
 
   useEffect(() => {
     return () => {
+      faceDragCleanupRef.current?.();
       extrudedGeometry?.dispose();
     };
   }, [extrudedGeometry]);
@@ -545,7 +302,19 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
         ? '#0F172A'
         : '#1E293B';
 
-  const showGizmo = isPrimarySelected && !element.locked && gizmoMode !== null;
+  const canFacePushPull =
+    pushPullFaceMode &&
+    !element.locked &&
+    (!element.shapeType || element.shapeType === 'box');
+
+  const showGizmo =
+    isPrimarySelected && !element.locked && gizmoMode !== null && !canFacePushPull;
+
+  useEffect(() => {
+    if (!canFacePushPull) {
+      setHoveredFace(null);
+    }
+  }, [canFacePushPull]);
 
   useEffect(() => {
     if (!showGizmo) return;
@@ -644,47 +413,113 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
     }
   };
 
-  const renderGeometry = () => {
-    if (extrudedGeometry) {
-      return <primitive object={extrudedGeometry} attach="geometry" />;
-    }
-    if (element.shapeType === 'cylinder') {
-      const radius = Math.min(size[0], size[2]) / 2;
-      return <cylinderGeometry args={[radius, radius, size[1], 28]} />;
-    }
-    if (element.shapeType === 'sphere') {
-      const radius = Math.min(size[0], size[1], size[2]) / 2;
-      return <sphereGeometry args={[radius, 28, 20]} />;
-    }
-    if (element.shapeType === 'cone') {
-      const radius = Math.min(size[0], size[2]) / 2;
-      return <coneGeometry args={[radius, size[1], 28]} />;
-    }
-    if (element.shapeType === 'torus') {
-      const radius = Math.max(0.05, Math.min(size[0], size[1]) / 2 - size[2] / 2);
-      const tube = Math.max(0.03, size[2] / 2);
-      return <torusGeometry args={[radius, tube, 20, 42]} />;
-    }
-    if (element.shapeType === 'capsule') {
-      const radius = Math.min(size[0], size[2]) / 2;
-      const bodyLen = Math.max(0.04, size[1] - radius * 2);
-      return <capsuleGeometry args={[radius, bodyLen, 12, 24]} />;
-    }
-    if (element.profileType === 'round-tube') {
-      const isHorizontalX = size[0] > size[1];
-      const radius = Math.min(size[0], size[1], size[2]) / 2;
-      const length = Math.max(size[0], size[1], size[2]);
-      return (
-        <cylinderGeometry
-          args={[radius, radius, length, 20]}
-          onUpdate={(g) => {
-            if (isHorizontalX) g.rotateZ(Math.PI / 2);
-          }}
-        />
+  const handleFacePointerDown = (e: ThreeEvent<PointerEvent>) => {
+    if (!canFacePushPull || e.button !== 0 || !e.face?.normal) return;
+    e.stopPropagation();
+    onSelect(element.id, false);
+    const face = normalToBoxFace(e.face.normal);
+
+    const localNormal = new THREE.Vector3(
+      face.axis === 0 ? face.sign : 0,
+      face.axis === 1 ? face.sign : 0,
+      face.axis === 2 ? face.sign : 0,
+    );
+    const euler = new THREE.Euler(
+      element.rotationRad[0],
+      element.rotationRad[1],
+      element.rotationRad[2],
+    );
+    const worldNormal = localNormal.clone().applyEuler(euler).normalize();
+
+    const p0 = e.point.clone().project(e.camera);
+    const p1 = e.point.clone().add(worldNormal).project(e.camera);
+    const targetEl = e.nativeEvent.target as HTMLElement | null;
+    const rect = targetEl?.getBoundingClientRect();
+    const w = rect?.width || window.innerWidth || 1280;
+    const h = rect?.height || window.innerHeight || 720;
+    const dxPx = ((p1.x - p0.x) * w) / 2;
+    const dyPx = -((p1.y - p0.y) * h) / 2;
+    const pxPerMeter = Math.max(24, Math.hypot(dxPx, dyPx));
+    const dirLen = Math.hypot(dxPx, dyPx) || 1;
+    const ux = dxPx / dirLen;
+    const uy = dyPx / dirLen;
+
+    const startClientX = e.nativeEvent.clientX;
+    const startClientY = e.nativeEvent.clientY;
+    let latestDeltaMm = 0;
+    const stepMm = Math.max(10, snapMm);
+    const baseAxisSize = element.sizeMm[face.axis];
+
+    onDraggingChange(true);
+    setFaceDrag({ axis: face.axis, sign: face.sign, deltaMm: 0 });
+    setLiveHudText(`Push/Pull: 0 → ${formatLength(baseAxisSize, displayUnit)}`);
+
+    const onMove = (ev: PointerEvent) => {
+      const projPx = (ev.clientX - startClientX) * ux + (ev.clientY - startClientY) * uy;
+      const rawDeltaMm = (projPx / pxPerMeter) * M_TO_MM;
+      const snapped = Math.round(rawDeltaMm / stepMm) * stepMm;
+      const clamped = Math.max(20 - baseAxisSize, snapped);
+      latestDeltaMm = clamped;
+      setFaceDrag({ axis: face.axis, sign: face.sign, deltaMm: clamped });
+      const signPrefix = clamped > 0 ? '+' : '';
+      setLiveHudText(
+        `Push/Pull: ${signPrefix}${formatLength(clamped, displayUnit)} → ${formatLength(
+          baseAxisSize + clamped,
+          displayUnit,
+        )}`,
       );
-    }
-    return <boxGeometry args={size} />;
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      faceDragCleanupRef.current = null;
+    };
+
+    const onUp = () => {
+      cleanup();
+      setFaceDrag(null);
+      setLiveHudText(null);
+      onDraggingChange(false);
+      if (Math.abs(latestDeltaMm) >= 1) {
+        onPushPullFace(element.id, face.axis, face.sign, latestDeltaMm);
+      }
+    };
+
+    faceDragCleanupRef.current?.();
+    faceDragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   };
+
+  const activeFaceHighlight = canFacePushPull ? (faceDrag ?? hoveredFace) : null;
+  const activeFaceOverlay = useMemo(() => {
+    if (!activeFaceHighlight) return null;
+    const { axis, sign } = activeFaceHighlight;
+    const dragOffsetM = faceDrag ? faceDrag.deltaMm * MM_TO_M : 0;
+    const eps = 0.004;
+    if (axis === 0) {
+      return {
+        position: [sign * (size[0] / 2 + eps + dragOffsetM), 0, 0] as [number, number, number],
+        rotation: [0, sign > 0 ? Math.PI / 2 : -Math.PI / 2, 0] as [number, number, number],
+        args: [size[2], size[1]] as [number, number],
+      };
+    }
+    if (axis === 1) {
+      return {
+        position: [0, sign * (size[1] / 2 + eps + dragOffsetM), 0] as [number, number, number],
+        rotation: [sign > 0 ? -Math.PI / 2 : Math.PI / 2, 0, 0] as [number, number, number],
+        args: [size[0], size[2]] as [number, number],
+      };
+    }
+    return {
+      position: [0, 0, sign * (size[2] / 2 + eps + dragOffsetM)] as [number, number, number],
+      rotation: [0, sign > 0 ? 0 : Math.PI, 0] as [number, number, number],
+      args: [size[0], size[1]] as [number, number],
+    };
+  }, [activeFaceHighlight, faceDrag, size]);
+
+  const renderGeometry = () => <primitive object={extrudedGeometry} attach="geometry" />;
 
   const isWater = renderMode === 'pbr' && !hasCustomColor && element.material === 'pool-water';
   const isSmokedGlass = renderMode === 'pbr' && !hasCustomColor && element.material === 'smoked-glass';
@@ -717,6 +552,14 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       castShadow={!isGlassOrWater}
       receiveShadow
       onClick={handleClick}
+      onPointerDown={handleFacePointerDown}
+      onPointerMove={(e) => {
+        if (!canFacePushPull || faceDrag) return;
+        if (e.face?.normal) {
+          e.stopPropagation();
+          setHoveredFace(normalToBoxFace(e.face.normal));
+        }
+      }}
       onContextMenu={(e) => {
         e.stopPropagation();
         e.nativeEvent.preventDefault();
@@ -725,10 +568,18 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       onPointerOver={(e) => {
         e.stopPropagation();
         setHovered(true);
-        document.body.style.cursor = measureMode || drawMode ? 'crosshair' : 'pointer';
+        if (canFacePushPull && e.face?.normal && !faceDrag) {
+          setHoveredFace(normalToBoxFace(e.face.normal));
+        }
+        document.body.style.cursor = canFacePushPull
+          ? 'ns-resize'
+          : measureMode || drawMode
+            ? 'crosshair'
+            : 'pointer';
       }}
       onPointerOut={() => {
         setHovered(false);
+        if (!faceDrag) setHoveredFace(null);
         document.body.style.cursor = 'auto';
       }}
     >
@@ -808,6 +659,23 @@ const CadMesh: React.FC<CadMeshProps> = React.memo(({
       )}
       {showSketchUpHairline && (
         <Edges scale={1.0005} threshold={24} color="#334155" transparent opacity={0.18} />
+      )}
+      {activeFaceOverlay && (
+        <mesh
+          position={activeFaceOverlay.position}
+          rotation={activeFaceOverlay.rotation}
+          raycast={() => null}
+        >
+          <planeGeometry args={activeFaceOverlay.args} />
+          <meshBasicMaterial
+            color={faceDrag ? '#0D9488' : '#0F3D3E'}
+            transparent
+            opacity={faceDrag ? 0.36 : 0.22}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+          <Edges color="#0F3D3E" />
+        </mesh>
       )}
       {liveHudText && (
         <Html position={[0, size[1] / 2 + 0.32, 0]} center>
@@ -1031,6 +899,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     toggleGrid,
     toggleScaleFigure,
     measurePoints,
+    constructionGuides,
+    showGuides,
     drawStartPointMm,
     polygonDraftPointsMm,
     arcDraftPointsMm,
@@ -1058,6 +928,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     addImportedModel,
     addMeasurePoint,
     clearMeasure,
+    addConstructionGuide,
+    addProtractorGuide,
+    clearConstructionGuides,
+    toggleGuidesVisibility,
+    pushPullElementFace,
     setDrawStartPoint,
     addDrawnBeam,
     addDrawnWall,
@@ -1116,6 +991,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const widthM = config.widthMm * MM_TO_M;
   const heightM = config.heightMm * MM_TO_M;
   const gizmoMode = toolToGizmoMode(activeTool);
+  const pushPullFaceMode = activeTool === 'extrude';
   const measureMode = activeTool === 'measure';
   const wallMode = activeTool === 'wall';
   const rectMode = activeTool === 'rect';
@@ -1156,6 +1032,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       snapMm,
       axisLock,
       drawStartPointMm,
+      180,
+      showGuides ? constructionGuides : [],
     );
 
   // SketchUp Arrow-Key Axis Inference Lock while drawing (ArrowRight = X Red, ArrowLeft = Z Blue)
@@ -1395,6 +1273,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </button>
           )}
 
+          {constructionGuides.length > 0 && (
+            <div className="flex items-center overflow-hidden rounded-full border border-[#0F3D3E]/25 bg-white/95 text-[11px] font-semibold text-[#0F3D3E] shadow-sm backdrop-blur-md">
+              <button
+                type="button"
+                onClick={toggleGuidesVisibility}
+                title="Mostrar ou ocultar Linhas-Guia da Trena"
+                className="px-2.5 py-1 hover:bg-[#E6F0F0]"
+              >
+                {showGuides ? `Guias (${constructionGuides.length})` : `Guias ocultas (${constructionGuides.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={clearConstructionGuides}
+                title="Limpar todas as linhas-guia"
+                className="pr-2 text-slate-400 hover:text-red-500"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
           {savedScenes.map((sc) => (
             <div
               key={sc.id}
@@ -1566,15 +1465,61 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
+        {pushPullFaceMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-slate-900/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>Push/Pull por Face (P): passe o mouse em qualquer face e arraste para puxar</span>
+            <button
+              type="button"
+              onClick={() => setTool('select')}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+              title="Sair (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {measureMode && (
-          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
               {measurePoints.length === 0
-                ? 'Trena 3D: clique no Ponto A'
+                ? 'Trena & Transferidor (T): clique no Ponto A'
                 : measurePoints.length === 1
-                  ? 'Trena 3D: clique no Ponto B'
-                  : `Distância exata: ${formatLength(measureResult?.distanceMm ?? 0, displayUnit)}`}
+                  ? 'Trena 3D: clique no Ponto B ou gere guia angular'
+                  : `Distância: ${formatLength(measureResult?.distanceMm ?? 0, displayUnit)}`}
             </span>
+            {measurePoints.length === 2 && measureResult && (
+              <button
+                type="button"
+                onClick={() => {
+                  addConstructionGuide(
+                    measurePoints[0],
+                    measurePoints[1],
+                    'line',
+                    formatLength(measureResult.distanceMm, displayUnit),
+                  );
+                  clearMeasure();
+                }}
+                className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#0F3D3E] hover:bg-slate-100"
+              >
+                Fixar Guia
+              </button>
+            )}
+            {measurePoints.length >= 1 && (
+              <div className="flex items-center gap-1 border-l border-white/20 pl-2">
+                {([30, 45, 60] as const).map((deg) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => addProtractorGuide(measurePoints[0], deg)}
+                    title={`Criar linha-guia angular de ${deg}° a partir do Ponto A (Transferidor)`}
+                    className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-semibold hover:bg-white/30"
+                  >
+                    {deg}°
+                  </button>
+                ))}
+              </div>
+            )}
             {measurePoints.length > 0 && (
               <button
                 type="button"
@@ -1832,7 +1777,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => setRenderMode(m.id)}
-                  className={`rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                  className={`whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
                     renderMode === m.id
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -2545,6 +2490,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 drawMode={drawMode}
                 paintMode={paintMode}
                 eyedropperMode={eyedropperMode}
+                pushPullFaceMode={pushPullFaceMode}
                 clippingPlanes={clippingPlanes}
                 onSelect={toggleSelectId}
                 onContextMenu={(id, name, x, y) => setContextMenu({ elementId: id, elementName: name, x, y })}
@@ -2552,6 +2498,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 onSampleColor={(id) => sampleColorFromElement(id)}
                 onMeasureClick={addMeasurePoint}
                 onDraggingChange={setIsDraggingGizmo}
+                onPushPullFace={pushPullElementFace}
                 onCommitTransform={transformElement}
                 onAltClone={duplicateElementAt}
               />
@@ -2563,6 +2510,53 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             <ImportedModelMesh key={model.id} model={model} />
           ))}
         </group>
+
+        {/* Persistent Dashed 3D Construction Guides & Protractor Lines (SketchUp Tape Measure) */}
+        {showGuides &&
+          constructionGuides.map((g) => {
+            const aM: [number, number, number] = [
+              g.startMm[0] * MM_TO_M,
+              Math.max(0.02, g.startMm[1] * MM_TO_M),
+              g.startMm[2] * MM_TO_M,
+            ];
+            const bM: [number, number, number] = [
+              g.endMm[0] * MM_TO_M,
+              Math.max(0.02, g.endMm[1] * MM_TO_M),
+              g.endMm[2] * MM_TO_M,
+            ];
+            const midM: [number, number, number] = [
+              (aM[0] + bM[0]) / 2,
+              (aM[1] + bM[1]) / 2 + 0.08,
+              (aM[2] + bM[2]) / 2,
+            ];
+            return (
+              <group key={g.id}>
+                <Line
+                  points={[aM, bM]}
+                  color={g.kind === 'angle' ? '#0D9488' : '#0F3D3E'}
+                  lineWidth={1.6}
+                  dashed
+                  dashSize={0.18}
+                  gapSize={0.12}
+                />
+                <mesh position={aM}>
+                  <sphereGeometry args={[0.032, 10, 10]} />
+                  <meshBasicMaterial color="#0F3D3E" />
+                </mesh>
+                <mesh position={bM}>
+                  <sphereGeometry args={[0.032, 10, 10]} />
+                  <meshBasicMaterial color="#0F3D3E" />
+                </mesh>
+                {g.label && !cinemaMode && (
+                  <Html position={midM} center distanceFactor={10}>
+                    <div className="pointer-events-none whitespace-nowrap rounded border border-[#0F3D3E]/30 bg-white/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0F3D3E] shadow-xs">
+                      {g.label}
+                    </div>
+                  </Html>
+                )}
+              </group>
+            );
+          })}
 
         {measurePoints.map((pt, idx) => (
           <mesh key={idx} position={[pt[0] * MM_TO_M, pt[1] * MM_TO_M, pt[2] * MM_TO_M]}>

@@ -4,7 +4,7 @@
  * supports keyboard X (Red) / Z (Blue) axis locks, and falls back to millimeter grid snapping.
  */
 
-import type { CadElement3D } from './parametricBuilder';
+import type { CadElement3D, ConstructionGuide3D } from './parametricBuilder';
 
 export type AxisLock = 'none' | 'x' | 'z';
 export type SnapKind = 'vertex' | 'midpoint' | 'axis' | 'grid';
@@ -52,6 +52,7 @@ export function snapPoint3D(
   axisLock: AxisLock = 'none',
   startPtMm: [number, number, number] | null = null,
   magneticRadiusMm = 140,
+  guides: ConstructionGuide3D[] = [],
 ): SnapResult3D {
   let [x, y, z] = rawPtMm;
 
@@ -86,6 +87,24 @@ export function snapPoint3D(
         bestTarget = [tx, tz];
         bestKind = kind;
         bestElId = el.id;
+      }
+    }
+  }
+
+  // Also snap magnetically to Construction Guide endpoints & midpoints (SketchUp Tape Measure Guides!)
+  for (const g of guides) {
+    const pts: { pt: [number, number]; kind: 'vertex' | 'midpoint' }[] = [
+      { pt: [g.startMm[0], g.startMm[2]], kind: 'vertex' },
+      { pt: [g.endMm[0], g.endMm[2]], kind: 'vertex' },
+      { pt: [(g.startMm[0] + g.endMm[0]) / 2, (g.startMm[2] + g.endMm[2]) / 2], kind: 'midpoint' },
+    ];
+    for (const { pt: [tx, tz], kind } of pts) {
+      const dist = Math.hypot(x - tx, z - tz);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestTarget = [tx, tz];
+        bestKind = kind;
+        bestElId = g.id;
       }
     }
   }

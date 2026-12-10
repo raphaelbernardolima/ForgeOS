@@ -1701,7 +1701,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 title="Alternar Projeção Perspectiva ↔ Paralela (Ortogonal)"
                 className={`ml-0.5 rounded-xl px-2 py-1.5 font-mono text-[10px] font-bold transition-all ${
                   cameraProjection === 'orthographic'
-                    ? 'bg-indigo-600 text-white shadow-xs'
+                    ? 'bg-[#0F3D3E] text-white shadow-xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >

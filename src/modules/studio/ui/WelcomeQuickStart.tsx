@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Keyboard, LayoutGrid, Sparkles, X } from 'lucide-react';
+import { Box, Keyboard, LayoutGrid, X } from 'lucide-react';
 
 const ONBOARDING_KEY = 'forgeos:onboarding-v2-seen';
 
@@ -38,7 +38,7 @@ export const WelcomeQuickStart: React.FC<WelcomeQuickStartProps> = ({
       <div className="mb-2 flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#0F3D3E] text-white">
-            <Sparkles className="h-3.5 w-3.5" />
+            <Box className="h-3.5 w-3.5" />
           </span>
           <div>
             <p className="font-display text-xs font-bold text-slate-900">Bem-vindo ao ForgeOS</p>

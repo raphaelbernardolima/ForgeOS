@@ -103,7 +103,9 @@ export interface StudioState {
   // Interactive CAD tools & viewport state
   activeTool: StudioTool;
   activeBuilderSlot: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  pendingCatalogPresetId: CatalogPresetId | null;
   builderRotationYRad: number;
+  clipboardElements: CadElement3D[];
   activeProfileType: MetalProfileType;
   activePaintColorHex: string;
   activePaintFinish: SurfaceFinish;
@@ -157,9 +159,15 @@ export interface StudioState {
   // Tool & Viewport Actions
   setTool: (tool: StudioTool) => void;
   setActiveBuilderSlot: (slot: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => void;
+  startCatalogPlacement: (presetId: CatalogPresetId) => void;
+  clearCatalogPlacement: () => void;
   rotateBuilderGhost90: () => void;
   placeBuilderBlockAt: (positionMm: [number, number, number]) => void;
   removeElementById: (id: string) => void;
+  selectAllElements: () => number;
+  clearAllElements: () => void;
+  copySelectedElements: () => number;
+  pasteClipboardElements: () => number;
   setActiveProfileType: (profile: MetalProfileType) => void;
   setActivePaint: (hex: string, finish?: SurfaceFinish) => void;
   setRenderMode: (mode: RenderMode) => void;
@@ -424,7 +432,9 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
     activeTool: 'select',
     activeBuilderSlot: 1,
+    pendingCatalogPresetId: null,
     builderRotationYRad: 0,
+    clipboardElements: [],
     activeProfileType: 'metalon-square',
     activePaintColorHex: '#89CFF0',
     activePaintFinish: 'satin',
@@ -474,6 +484,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     setTool: (activeTool) =>
       set((s) => ({
         activeTool,
+        pendingCatalogPresetId: activeTool === 'place' ? s.pendingCatalogPresetId : null,
         measurePoints: activeTool === 'measure' ? s.measurePoints : [],
         drawStartPointMm:
           activeTool === 'draw' || activeTool === 'wall' || activeTool === 'rect'
@@ -482,17 +493,45 @@ export const useStudioStore = create<StudioState>((set, get) => {
         polygonDraftPointsMm: activeTool === 'polygon' ? s.polygonDraftPointsMm : [],
       })),
     setActiveBuilderSlot: (activeBuilderSlot) =>
-      set({ activeBuilderSlot, activeTool: 'place' }),
+      set({ activeBuilderSlot, pendingCatalogPresetId: null, activeTool: 'place' }),
+    startCatalogPlacement: (pendingCatalogPresetId) =>
+      set({ pendingCatalogPresetId, builderRotationYRad: 0, activeTool: 'place' }),
+    clearCatalogPlacement: () => set({ pendingCatalogPresetId: null }),
     rotateBuilderGhost90: () =>
       set((s) => ({
         builderRotationYRad: (s.builderRotationYRad + Math.PI / 2) % (Math.PI * 2),
       })),
     placeBuilderBlockAt: (positionMm) => {
-      const { activeBuilderSlot, builderRotationYRad, config, customElements } = get();
+      const {
+        activeBuilderSlot,
+        pendingCatalogPresetId,
+        builderRotationYRad,
+        config,
+        customElements,
+      } = get();
+      const history = pushHistory();
+
+      if (pendingCatalogPresetId) {
+        const created = createCatalogElement(
+          pendingCatalogPresetId,
+          customElements.length + 1,
+          positionMm,
+          builderRotationYRad,
+        );
+        const nextCustom = [...customElements, created];
+        persistSnapshot({ config, customElements: nextCustom });
+        set({
+          ...history,
+          customElements: nextCustom,
+          selectedId: created.id,
+          selectedIds: [created.id],
+        });
+        return;
+      }
+
       const preset =
         BUILDER_HOTBAR_BLOCKS.find((b) => b.slot === activeBuilderSlot) ??
         BUILDER_HOTBAR_BLOCKS[0];
-      const history = pushHistory();
       const id = `blk-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const safePos: [number, number, number] = [
         Number.isFinite(positionMm[0]) ? Math.round(positionMm[0]) : 0,
@@ -526,6 +565,83 @@ export const useStudioStore = create<StudioState>((set, get) => {
         ...history,
         customElements: nextCustom,
       });
+    },
+    selectAllElements: () => {
+      const { parametricElements, customElements, hiddenLayers, hiddenElementIds } = get();
+      const visibleIds = [...parametricElements, ...customElements]
+        .filter((e) => e.visible && !hiddenLayers[e.layer] && !hiddenElementIds.includes(e.id))
+        .map((e) => e.id);
+      set({
+        selectedId: visibleIds[visibleIds.length - 1] ?? null,
+        selectedIds: visibleIds,
+      });
+      return visibleIds.length;
+    },
+    clearAllElements: () => {
+      const { config, parametricElements, customElements } = get();
+      if (parametricElements.length === 0 && customElements.length === 0) return;
+      const history = pushHistory();
+      const nextConfig: ParametricModelConfig = {
+        ...config,
+        template: 'blank-canvas',
+      };
+      persistSnapshot({ config: nextConfig, customElements: [] });
+      set({
+        ...history,
+        config: nextConfig,
+        parametricElements: [],
+        customElements: [],
+        selectedId: null,
+        selectedIds: [],
+        hiddenElementIds: [],
+      });
+    },
+    copySelectedElements: () => {
+      const { selectedId, selectedIds, parametricElements, customElements } = get();
+      const targetIds = selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : [];
+      if (targetIds.length === 0) return 0;
+      const all = [...parametricElements, ...customElements];
+      const copied = all
+        .filter((e) => targetIds.includes(e.id))
+        .map((e) => ({
+          ...e,
+          positionMm: [...e.positionMm] as [number, number, number],
+          sizeMm: [...e.sizeMm] as [number, number, number],
+          rotationRad: [...e.rotationRad] as [number, number, number],
+        }));
+      set({ clipboardElements: copied });
+      return copied.length;
+    },
+    pasteClipboardElements: () => {
+      const { clipboardElements, config, customElements } = get();
+      if (clipboardElements.length === 0) return 0;
+      const history = pushHistory();
+      const stamp = Date.now();
+      const pasted = clipboardElements.map((el, idx) => ({
+        ...el,
+        id: `paste-${stamp}-${idx}-${Math.floor(Math.random() * 1000)}`,
+        name: `${el.name.replace(/ \(Cópia\)$/, '')} (Cópia)`,
+        layer: 'custom' as SceneLayerId,
+        isParametric: false,
+        locked: false,
+        positionMm: [
+          Math.round(el.positionMm[0] + 300),
+          Math.round(el.positionMm[1]),
+          Math.round(el.positionMm[2] + 300),
+        ] as [number, number, number],
+        sizeMm: [...el.sizeMm] as [number, number, number],
+        rotationRad: [...el.rotationRad] as [number, number, number],
+      }));
+      const nextCustom = [...customElements, ...pasted];
+      const pastedIds = pasted.map((p) => p.id);
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+        selectedId: pastedIds[pastedIds.length - 1] ?? null,
+        selectedIds: pastedIds,
+      });
+      return pasted.length;
     },
     removeElementById: (id) => {
       const pool = resolveEditablePool(id);
@@ -2514,14 +2630,21 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     deleteSelectedElement: () => {
-      const { selectedId } = get();
-      if (!selectedId) return;
-      const pool = resolveEditablePool(selectedId);
-      const exists = pool.customElements.some((e) => e.id === selectedId);
-      if (!exists) return;
+      const { selectedId, selectedIds } = get();
+      const targetIds = selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : [];
+      if (targetIds.length === 0) return;
+
+      // Resolve editable pool if any target belongs to the parametric template
+      const firstParamId = targetIds.find((id) =>
+        get().parametricElements.some((e) => e.id === id),
+      );
+      const pool = resolveEditablePool(firstParamId ?? targetIds[0]);
+      const idSet = new Set(targetIds);
+      const anyExists = pool.customElements.some((e) => idSet.has(e.id));
+      if (!anyExists) return;
 
       const history = pushHistory();
-      const nextCustom = pool.customElements.filter((e) => e.id !== selectedId);
+      const nextCustom = pool.customElements.filter((e) => !idSet.has(e.id));
       persistSnapshot({ config: pool.config, customElements: nextCustom });
       set({
         ...history,
@@ -2529,6 +2652,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         parametricElements: pool.parametricElements,
         customElements: nextCustom,
         selectedId: null,
+        selectedIds: [],
       });
     },
 

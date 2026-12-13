@@ -181,6 +181,7 @@ export {
   getRotatedFootprintMm,
   type BuilderBlockPreset,
 } from './cad3d/facePlacement';
+export { resolveLiveCutouts } from './cad3d/liveCutouts';
 
 export {
   computeFacePushPullPatch,

@@ -244,6 +244,8 @@ export const ARCHITECTURAL_CATALOG: CatalogItemSpec[] = [
 export function createCatalogElement(
   presetId: CatalogPresetId,
   index: number,
+  overridePositionMm?: [number, number, number],
+  rotationYRad = 0,
 ): CadElement3D {
   const spec = ARCHITECTURAL_CATALOG.find((c) => c.id === presetId) ?? ARCHITECTURAL_CATALOG[0];
   const [w, h, d] = spec.sizeMm;
@@ -265,17 +267,27 @@ export function createCatalogElement(
                 ? 2250
                 : h / 2;
 
+  const isOpeningCutter = presetId === 'arch-window' || presetId === 'arch-door';
+  const positionMm: [number, number, number] = overridePositionMm
+    ? [
+        Math.round(overridePositionMm[0]),
+        Math.round(overridePositionMm[1]),
+        Math.round(overridePositionMm[2]),
+      ]
+    : [Math.round(offsetX), Math.round(yPos), Math.round(offsetZ)];
+
   return {
     id: `cat-${presetId}-${Date.now()}-${index}`,
     name: `${spec.name} #${index}`,
     layer: 'custom',
-    positionMm: [Math.round(offsetX), Math.round(yPos), Math.round(offsetZ)],
+    positionMm,
     sizeMm: [w, h, d],
-    rotationRad: [0, 0, 0],
+    rotationRad: [0, rotationYRad, 0],
     material: spec.defaultMaterial,
     customColorHex: spec.customColorHex,
     shapeType: spec.shapeType ?? 'box',
     profileType: 'solid-box',
+    isOpeningCutter,
     hollowProfile: false,
     wallThicknessMm: Math.min(w, h, d),
     visible: true,

@@ -416,4 +416,36 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().removeElementById(placed.id);
     expect(useStudioStore.getState().customElements.some((e) => e.id === placed.id)).toBe(false);
   });
+
+  it('supports Ctrl+A Select All, Bulk Multi-Delete, Clear All, Ctrl+C/V Multi-Copy/Paste & Catalog Ghost Placement', () => {
+    useStudioStore.getState().clearAllElements();
+    expect(useStudioStore.getState().parametricElements.length).toBe(0);
+    expect(useStudioStore.getState().customElements.length).toBe(0);
+
+    // Place a window via Catalog Ghost Placement -> must carry isOpeningCutter: true
+    useStudioStore.getState().startCatalogPlacement('arch-window');
+    expect(useStudioStore.getState().activeTool).toBe('place');
+    expect(useStudioStore.getState().pendingCatalogPresetId).toBe('arch-window');
+    useStudioStore.getState().placeBuilderBlockAt([0, 1600, 0]);
+    expect(useStudioStore.getState().customElements[0].isOpeningCutter).toBe(true);
+
+    // Add 2 more elements, Select All (Ctrl+A), Copy & Paste (Ctrl+C / Ctrl+V)
+    useStudioStore.getState().addFreeformElement('box');
+    useStudioStore.getState().addFreeformElement('box');
+    const selectedCount = useStudioStore.getState().selectAllElements();
+    expect(selectedCount).toBe(3);
+
+    const copied = useStudioStore.getState().copySelectedElements();
+    expect(copied).toBe(3);
+    const pasted = useStudioStore.getState().pasteClipboardElements();
+    expect(pasted).toBe(3);
+    expect(useStudioStore.getState().customElements.length).toBe(6);
+
+    // Bulk Delete removes ALL selected elements at once (not just 1!) and Undo restores all
+    useStudioStore.getState().selectAllElements();
+    useStudioStore.getState().deleteSelectedElement();
+    expect(useStudioStore.getState().customElements.length).toBe(0);
+    useStudioStore.getState().undo();
+    expect(useStudioStore.getState().customElements.length).toBe(6);
+  });
 });

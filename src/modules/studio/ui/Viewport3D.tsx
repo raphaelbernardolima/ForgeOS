@@ -32,13 +32,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  ARCHITECTURAL_CATALOG,
   BUILDER_HOTBAR_BLOCKS,
+  CAD_MATERIALS,
   analyzeStructure,
   buildElementBufferGeometry,
   computeFaceSnapPlacement,
   computeMeasure3D,
   formatLength,
   parseMeasurementInput,
+  resolveLiveCutouts,
   snapPoint3D,
   type AxisLock,
   type SnapKind,
@@ -158,6 +161,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     hiddenElementIds,
     activeTool,
     activeBuilderSlot,
+    pendingCatalogPresetId,
     builderRotationYRad,
     activePaintColorHex,
     renderMode,
@@ -266,6 +270,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     [parametricElements, customElements, hiddenLayers, hiddenElementIds],
   );
 
+  // Non-destructive Live Cutouts ("Furo Vivo"): doors/windows punch real holes in overlapping walls!
+  const renderedElements = useMemo(() => resolveLiveCutouts(allElements), [allElements]);
+
   const structuralReport = useMemo(() => {
     if (renderMode !== 'stress' && !showCenterOfGravity) return null;
     return analyzeStructure(allElements, structuralLoads);
@@ -302,12 +309,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const placeMode = activeTool === 'place';
   const pushPullFaceMode = activeTool === 'extrude';
   const measureMode = activeTool === 'measure';
-  const activeBuilderPreset = useMemo(
-    () =>
+  const activeBuilderPreset = useMemo(() => {
+    if (pendingCatalogPresetId) {
+      const cat =
+        ARCHITECTURAL_CATALOG.find((c) => c.id === pendingCatalogPresetId) ??
+        ARCHITECTURAL_CATALOG[0];
+      return {
+        label: cat.name,
+        shapeType: cat.shapeType ?? ('box' as const),
+        sizeMm: cat.sizeMm,
+        material: cat.defaultMaterial,
+        swatchHex: cat.customColorHex ?? CAD_MATERIALS[cat.defaultMaterial].colorHex,
+        isOpeningCutter: cat.id === 'arch-window' || cat.id === 'arch-door',
+        isWindow: cat.id === 'arch-window',
+      };
+    }
+    const hotbar =
       BUILDER_HOTBAR_BLOCKS.find((b) => b.slot === activeBuilderSlot) ??
-      BUILDER_HOTBAR_BLOCKS[0],
-    [activeBuilderSlot],
-  );
+      BUILDER_HOTBAR_BLOCKS[0];
+    return {
+      label: hotbar.label,
+      shapeType: hotbar.shapeType,
+      sizeMm: hotbar.sizeMm,
+      material: hotbar.material,
+      swatchHex: hotbar.swatchHex,
+      isOpeningCutter: false,
+      isWindow: false,
+    };
+  }, [activeBuilderSlot, pendingCatalogPresetId]);
+
   const placeGhostGeometry = useMemo(() => {
     if (!placeMode) return null;
     return buildElementBufferGeometry({
@@ -337,18 +367,42 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (!placeMode) setPlaceGhostPosMm(null);
   }, [placeMode]);
 
-  const handlePlaceHover = (
+  const computePlacementPos = (
     hitPtMm: [number, number, number],
     worldNormal: [number, number, number],
-  ) => {
-    const posMm = computeFaceSnapPlacement(
+  ): [number, number, number] => {
+    const pos = computeFaceSnapPlacement(
       hitPtMm,
       worldNormal,
       activeBuilderPreset.sizeMm,
       builderRotationYRad,
       Math.max(50, snapMm),
     );
-    setPlaceGhostPosMm(posMm);
+    // For Doors & Windows placed against a vertical wall face, embed cleanly into the wall so Live Cutout punches right through!
+    if (activeBuilderPreset.isOpeningCutter && Math.abs(worldNormal[1]) < 0.5) {
+      const ax = Math.abs(worldNormal[0]);
+      const az = Math.abs(worldNormal[2]);
+      if (ax >= az) {
+        pos[0] = Math.round(hitPtMm[0] - Math.sign(worldNormal[0]) * 60);
+      } else {
+        pos[2] = Math.round(hitPtMm[2] - Math.sign(worldNormal[2]) * 60);
+      }
+      if (activeBuilderPreset.isWindow) {
+        pos[1] = Math.max(1200, Math.round(hitPtMm[1]));
+      } else {
+        pos[1] = Math.round(activeBuilderPreset.sizeMm[1] / 2);
+      }
+    } else if (activeBuilderPreset.isWindow && worldNormal[1] > 0.5) {
+      pos[1] = Math.round(hitPtMm[1] + 1650);
+    }
+    return pos;
+  };
+
+  const handlePlaceHover = (
+    hitPtMm: [number, number, number],
+    worldNormal: [number, number, number],
+  ) => {
+    setPlaceGhostPosMm(computePlacementPos(hitPtMm, worldNormal));
   };
 
   const handlePlaceClick = (
@@ -360,14 +414,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       removeElementById(breakElementId);
       return;
     }
-    const posMm = computeFaceSnapPlacement(
-      hitPtMm,
-      worldNormal,
-      activeBuilderPreset.sizeMm,
-      builderRotationYRad,
-      Math.max(50, snapMm),
-    );
-    placeBuilderBlockAt(posMm);
+    placeBuilderBlockAt(computePlacementPos(hitPtMm, worldNormal));
   };
   const wallMode = activeTool === 'wall';
   const rectMode = activeTool === 'rect';
@@ -1569,10 +1616,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                       pt[2] - drawStartPointMm[2],
                     );
                     addDrawnCircle(drawStartPointMm, radiusMm, 200);
-                  } else if (rectMode) addDrawnRectangle(drawStartPointMm, pt, 200);
-                  else if (wallMode) addDrawnWall(drawStartPointMm, pt);
-                  else addDrawnBeam(drawStartPointMm, pt);
-                  setDrawHoverPtMm(null);
+                    setDrawHoverPtMm(null);
+                  } else if (rectMode) {
+                    addDrawnRectangle(drawStartPointMm, pt, 200);
+                    setDrawHoverPtMm(null);
+                  } else if (wallMode) {
+                    // Chain Wall Drawing: automatically keep next wall anchored at `pt` until Esc!
+                    addDrawnWall(drawStartPointMm, pt);
+                    setDrawStartPoint(pt);
+                  } else {
+                    addDrawnBeam(drawStartPointMm, pt);
+                    setDrawHoverPtMm(null);
+                  }
                   setAxisLock('none');
                 }
               }
@@ -1884,7 +1939,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         )}
 
         <group ref={sceneGroupRef}>
-          {allElements.map((el) => {
+          {renderedElements.map((el) => {
             const explodeOffsetMm: [number, number, number] =
               explodeFactor > 0
                 ? [

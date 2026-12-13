@@ -4,6 +4,7 @@
  * using `buildElementBufferGeometry` (faithful to cylinders, curved walls, lathe, terrain & BVH-CSG).
  */
 
+import { resolveLiveCutouts } from './liveCutouts';
 import { buildElementBufferGeometry } from './meshCsgKernel';
 import type { CadElement3D } from './parametricBuilder';
 
@@ -37,7 +38,7 @@ export function exportElementsToObj(elements: CadElement3D[], modelName = 'Forge
   ];
 
   let vertexOffset = 1;
-  const visible = elements.filter((e) => e.visible);
+  const visible = resolveLiveCutouts(elements.filter((e) => e.visible));
 
   for (const el of visible) {
     const safeName = el.name.replace(/[^a-zA-Z0-9_-]/g, '_');

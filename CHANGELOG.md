@@ -2,6 +2,20 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] - 2026-12-13
+
+### Added
+- **Seleção & Limpeza Total (`Ctrl+A`, `Delete` em Massa e `Limpar Tudo`)**:
+  - `Ctrl+A` (e botão **Selecionar Tudo** na aba *Peças*) seleciona todas as peças visíveis.
+  - `Delete` / `Backspace` e o botão vermelho **Excluir** no card de multi-seleção agora apagam **todas as peças selecionadas de uma vez** (com `Ctrl+Z` restaurando tudo).
+  - Botão **Limpar Tudo** na aba *Peças* zera a cena para `blank-canvas` em 1 clique (reversível via `Ctrl+Z`).
+- **Copiar & Colar Multi-Peças (`Ctrl+C` / `Ctrl+V`)**: copia 1 ou N peças selecionadas e cola com deslocamento limpo (`+300mm`) já selecionadas.
+- **Paredes Encadeadas Contínuas (`W`)**: ao fechar uma parede no ponto B, a próxima já começa colada no ponto B automaticamente (4 cliques fecham um cômodo inteiro; `Esc` solta).
+- **Ghost 3D para Todo o Catálogo ("Construir")**: clicar em qualquer móvel, porta, janela, escada ou árvore ativa o posicionamento ao vivo no mouse (`Espaço` gira 90°).
+- **Furo Vivo em Paredes (`resolveLiveCutouts`)**: portas e janelas (`isOpeningCutter: true`) recortam automaticamente vãos reais não-destrutivos em paredes sobrepostas — arraste ou apague a janela e o furo anda junto ou fecha sozinho atrás!
+
+---
+
 ## [2.8.0] - 2026-12-13
 
 ### Added

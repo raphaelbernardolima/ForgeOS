@@ -112,4 +112,32 @@ describe('meshCsgKernel (Arbitrary-Mesh BVH-CSG Engine via three-bvh-csg)', () =
     smallWall.dispose();
     longWall.dispose();
   });
+
+  it('falls back safely without crashing on non-overlapping CSG intersection or NaN dimensions', () => {
+    const farTool: CadElement3D = {
+      ...CYLINDER_DRILL,
+      id: 'far-tool',
+      positionMm: [90000, 500, 90000],
+    };
+    const emptyIntersect: CadElement3D = {
+      ...BASE_BLOCK,
+      id: 'csg-empty-intersect',
+      shapeType: 'csg-mesh',
+      csgRecipe: {
+        op: 'intersect',
+        base: BASE_BLOCK,
+        tool: farTool,
+      },
+    };
+    const safeGeo = buildElementBufferGeometry(emptyIntersect);
+    expect(safeGeo.attributes.position.count).toBeGreaterThan(0);
+    safeGeo.dispose();
+
+    const nanBlock = buildElementBufferGeometry({
+      ...BASE_BLOCK,
+      sizeMm: [Number.NaN, -100, 0],
+    });
+    expect(nanBlock.attributes.position.count).toBeGreaterThan(0);
+    nanBlock.dispose();
+  });
 });

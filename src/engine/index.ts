@@ -175,6 +175,12 @@ export {
 } from './cad3d/solidTools';
 
 export { applyMetricBoxUVs, buildElementBufferGeometry } from './cad3d/meshCsgKernel';
+export {
+  BUILDER_HOTBAR_BLOCKS,
+  computeFaceSnapPlacement,
+  getRotatedFootprintMm,
+  type BuilderBlockPreset,
+} from './cad3d/facePlacement';
 
 export {
   computeFacePushPullPatch,

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type * as THREE from 'three';
 import {
   Box,
+  Boxes,
   Briefcase,
   BrickWall,
   Camera,
@@ -122,6 +123,7 @@ export const CadStudioWorkspace: React.FC = () => {
   const model3DInputRef = useRef<HTMLInputElement | null>(null);
   const viewportContainerRef = useRef<HTMLDivElement | null>(null);
   const sceneGroupRef = useRef<THREE.Group | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [toast, setToast] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
@@ -157,6 +159,8 @@ export const CadStudioWorkspace: React.FC = () => {
     past,
     future,
     setTool,
+    setActiveBuilderSlot,
+    rotateBuilderGhost90,
     setLightingMood,
     setClientPresentationMode,
     setActiveProfileType,
@@ -191,16 +195,45 @@ export const CadStudioWorkspace: React.FC = () => {
 
   const flashToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(null), 2600);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2600);
   };
 
-  // Global SketchUp / Figma Keyboard Shortcuts + Smart Escape
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Global SketchUp / Figma / Minecraft-Builder Keyboard Shortcuts + Smart Escape (Anti-Bug Guarded)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
 
       const key = e.key.toLowerCase();
+
+      if (clientPresentationMode) {
+        if (e.key === 'Escape') {
+          setClientPresentationMode(false);
+        }
+        return;
+      }
 
       if (e.key === 'Tab') {
         e.preventDefault();
@@ -218,6 +251,19 @@ export const CadStudioWorkspace: React.FC = () => {
           setSelectedId(null);
         }
         return;
+      }
+
+      if (activeTool === 'place' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === ' ') {
+          e.preventDefault();
+          rotateBuilderGhost90();
+          return;
+        }
+        if (/^[1-9]$/.test(e.key)) {
+          e.preventDefault();
+          setActiveBuilderSlot(Number(e.key) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9);
+          return;
+        }
       }
 
       if ((e.ctrlKey || e.metaKey) && key === 'k') {
@@ -258,6 +304,7 @@ export const CadStudioWorkspace: React.FC = () => {
 
       const toolMap: Record<string, StudioTool> = {
         v: 'select',
+        e: 'place',
         l: 'draw',
         w: 'wall',
         r: 'rect',
@@ -318,10 +365,14 @@ export const CadStudioWorkspace: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     cinemaMode,
+    clientPresentationMode,
     activeTool,
     selectedId,
     toggleCinemaMode,
+    setClientPresentationMode,
     setTool,
+    setActiveBuilderSlot,
+    rotateBuilderGhost90,
     setSelectedId,
     undo,
     redo,
@@ -800,6 +851,19 @@ export const CadStudioWorkspace: React.FC = () => {
                 <MousePointer2 className="h-4 w-4" />
               </FloatingToolButton>
 
+              {/* 1b. Minecraft-Style Free Block Builder (Face-Snap + Hotbar 1-9) */}
+              <FloatingToolButton
+                active={activeTool === 'place'}
+                label="Construir Blocos (Face-Snap)"
+                shortcut="E"
+                onClick={() => {
+                  setTool(activeTool === 'place' ? 'select' : 'place');
+                  setOpenFlyout(null);
+                }}
+              >
+                <Boxes className="h-4 w-4" />
+              </FloatingToolButton>
+
               {/* 2. Draw Group Flyout (Wall, Profile, Rect, Circle, Arc, Sweep, Polygon) */}
               <div
                 className="relative"
@@ -1254,7 +1318,9 @@ export const CadStudioWorkspace: React.FC = () => {
         <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-slate-200/90 bg-white px-3 font-mono text-[10px] text-slate-500 sm:px-4">
           <span className="hidden truncate sm:inline">
             {activeTool === 'select' &&
-              'Selecionar (V) · Clique: selecionar · Shift+Click ou Shift+Arrastar: seleção em caixa · Botão Direito: menu 3D · F: focar'}
+              'Selecionar (V) · Clique: selecionar · Shift+Click ou Shift+Arrastar: seleção em caixa · E: construir blocos · Botão Direito: menu 3D'}
+            {activeTool === 'place' &&
+              'Construtor Livre (E) · Clique em qualquer face para empilhar/encaixar · Teclas 1–9 trocam bloco · Espaço gira 90° · Alt+Clique remove'}
             {(activeTool === 'draw' || activeTool === 'wall') &&
               'Desenho 3D · Snap magnético ativo (140mm) · Setas → / ← travam eixo X / Z · Digite 3.5m ou 80cm no VCB · Esc cancela'}
             {activeTool === 'rect' &&

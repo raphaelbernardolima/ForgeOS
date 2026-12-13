@@ -7,6 +7,7 @@
 
 import { create } from 'zustand';
 import {
+  BUILDER_HOTBAR_BLOCKS,
   CAD_MATERIALS,
   DEFAULT_LOAD_CONFIG,
   DEFAULT_MODEL_CONFIG,
@@ -40,6 +41,7 @@ import { localStorageRepository } from '@/data/repositories/localStorageReposito
 
 export type StudioTool =
   | 'select'
+  | 'place'
   | 'draw'
   | 'wall'
   | 'rect'
@@ -100,6 +102,8 @@ export interface StudioState {
 
   // Interactive CAD tools & viewport state
   activeTool: StudioTool;
+  activeBuilderSlot: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+  builderRotationYRad: number;
   activeProfileType: MetalProfileType;
   activePaintColorHex: string;
   activePaintFinish: SurfaceFinish;
@@ -152,6 +156,10 @@ export interface StudioState {
 
   // Tool & Viewport Actions
   setTool: (tool: StudioTool) => void;
+  setActiveBuilderSlot: (slot: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) => void;
+  rotateBuilderGhost90: () => void;
+  placeBuilderBlockAt: (positionMm: [number, number, number]) => void;
+  removeElementById: (id: string) => void;
   setActiveProfileType: (profile: MetalProfileType) => void;
   setActivePaint: (hex: string, finish?: SurfaceFinish) => void;
   setRenderMode: (mode: RenderMode) => void;
@@ -415,6 +423,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
     hiddenElementIds: [],
 
     activeTool: 'select',
+    activeBuilderSlot: 1,
+    builderRotationYRad: 0,
     activeProfileType: 'metalon-square',
     activePaintColorHex: '#89CFF0',
     activePaintFinish: 'satin',
@@ -471,6 +481,70 @@ export const useStudioStore = create<StudioState>((set, get) => {
             : null,
         polygonDraftPointsMm: activeTool === 'polygon' ? s.polygonDraftPointsMm : [],
       })),
+    setActiveBuilderSlot: (activeBuilderSlot) =>
+      set({ activeBuilderSlot, activeTool: 'place' }),
+    rotateBuilderGhost90: () =>
+      set((s) => ({
+        builderRotationYRad: (s.builderRotationYRad + Math.PI / 2) % (Math.PI * 2),
+      })),
+    placeBuilderBlockAt: (positionMm) => {
+      const { activeBuilderSlot, builderRotationYRad, config, customElements } = get();
+      const preset =
+        BUILDER_HOTBAR_BLOCKS.find((b) => b.slot === activeBuilderSlot) ??
+        BUILDER_HOTBAR_BLOCKS[0];
+      const history = pushHistory();
+      const id = `blk-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const safePos: [number, number, number] = [
+        Number.isFinite(positionMm[0]) ? Math.round(positionMm[0]) : 0,
+        Number.isFinite(positionMm[1])
+          ? Math.max(Math.round(preset.sizeMm[1] / 2), Math.round(positionMm[1]))
+          : Math.round(preset.sizeMm[1] / 2),
+        Number.isFinite(positionMm[2]) ? Math.round(positionMm[2]) : 0,
+      ];
+      const created: CadElement3D = {
+        id,
+        name: `${preset.shortLabel} #${customElements.length + 1}`,
+        shapeType: preset.shapeType,
+        layer: 'custom',
+        positionMm: safePos,
+        sizeMm: [...preset.sizeMm] as [number, number, number],
+        rotationRad: [0, builderRotationYRad, 0],
+        material: preset.material,
+        bevelMm: preset.bevelMm,
+        isLightSource: preset.isLightSource,
+        lightColorHex: preset.lightColorHex,
+        lightIntensity: preset.lightIntensity,
+        hollowProfile: false,
+        wallThicknessMm: Math.min(200, preset.sizeMm[2]),
+        visible: true,
+        locked: false,
+        isParametric: false,
+      };
+      const nextCustom = [...customElements, created];
+      persistSnapshot({ config, customElements: nextCustom });
+      set({
+        ...history,
+        customElements: nextCustom,
+      });
+    },
+    removeElementById: (id) => {
+      const pool = resolveEditablePool(id);
+      if (!pool.customElements.some((e) => e.id === id)) return;
+      const history = pushHistory();
+      const nextCustom = pool.customElements.filter((e) => e.id !== id);
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set((s) => {
+        const nextSelectedIds = s.selectedIds.filter((x) => x !== id);
+        return {
+          ...history,
+          config: pool.config,
+          parametricElements: pool.parametricElements,
+          customElements: nextCustom,
+          selectedId: s.selectedId === id ? (nextSelectedIds[0] ?? null) : s.selectedId,
+          selectedIds: nextSelectedIds,
+        };
+      });
+    },
     setActiveProfileType: (activeProfileType) => set({ activeProfileType }),
     setActivePaint: (hex, finish) =>
       set((s) => ({
@@ -2495,32 +2569,48 @@ export const useStudioStore = create<StudioState>((set, get) => {
     },
 
     undo: () => {
-      const { past, future, config, customElements } = get();
+      const { past, future, config, customElements, selectedId, selectedIds } = get();
       if (past.length === 0) return;
       const previous = past[past.length - 1];
       const nextPast = past.slice(0, -1);
       const nextFuture = [{ config, customElements }, ...future];
+      const nextParam = buildParametricScene(previous.config);
+      const validIds = new Set([
+        ...nextParam.map((e) => e.id),
+        ...previous.customElements.map((e) => e.id),
+      ]);
+      const prunedIds = selectedIds.filter((id) => validIds.has(id));
       persistSnapshot(previous);
       set({
         config: previous.config,
-        parametricElements: buildParametricScene(previous.config),
+        parametricElements: nextParam,
         customElements: previous.customElements,
+        selectedId: selectedId && validIds.has(selectedId) ? selectedId : (prunedIds[0] ?? null),
+        selectedIds: prunedIds,
         past: nextPast,
         future: nextFuture,
       });
     },
 
     redo: () => {
-      const { past, future, config, customElements } = get();
+      const { past, future, config, customElements, selectedId, selectedIds } = get();
       if (future.length === 0) return;
       const next = future[0];
       const nextFuture = future.slice(1);
       const nextPast = [...past, { config, customElements }];
+      const nextParam = buildParametricScene(next.config);
+      const validIds = new Set([
+        ...nextParam.map((e) => e.id),
+        ...next.customElements.map((e) => e.id),
+      ]);
+      const prunedIds = selectedIds.filter((id) => validIds.has(id));
       persistSnapshot(next);
       set({
         config: next.config,
-        parametricElements: buildParametricScene(next.config),
+        parametricElements: nextParam,
         customElements: next.customElements,
+        selectedId: selectedId && validIds.has(selectedId) ? selectedId : (prunedIds[0] ?? null),
+        selectedIds: prunedIds,
         past: nextPast,
         future: nextFuture,
       });
@@ -2531,7 +2621,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       return JSON.stringify(
         {
           format: 'forgeos-cad',
-          version: '1.0.0',
+          version: '2.8.0',
           exportedAt: new Date().toISOString(),
           config,
           customElements,
@@ -2558,6 +2648,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
           parametricElements: buildParametricScene(parsed.config),
           customElements: nextCustom,
           selectedId: null,
+          selectedIds: [],
         });
         return true;
       } catch {

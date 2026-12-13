@@ -2,6 +2,22 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-13
+
+### Added
+- **Modo Construtor Livre (`E`) — Estilo Minecraft × SketchUp Pro**:
+  - **Hotbar Flutuante `1–9`**: Bloco Concreto, Parede Reboco, Tijolo Aparente, Deck Madeira, Vidro Panorâmico, Pilar Metálico, Laje/Piso, Telhado/Rampa e Luminária LED Quente.
+  - **Face-Snap Ghost 3D em Tempo Real** (`computeFaceSnapPlacement`): aponte para o chão, o topo de um bloco ou qualquer lateral e clique para empilhar/encaixar rente sem sobreposição e sem Z-fighting.
+  - **Rotação `90°` com `Espaço`** antes de soltar + **`Alt + Clique` para quebrar/remover bloco** instantaneamente com Undo/Redo (`Ctrl+Z`).
+
+### Fixed
+- **Blindagem `Undo`/`Redo` & Import**: limpeza automática de `selectedId` / `selectedIds` fantasmas quando a peça selecionada deixa de existir após desfazer/refazer ou importar `.forge`.
+- **Blindagem de Atalhos de Teclado**: ignora `<select>`, elementos `isContentEditable` e desativa atalhos de edição no Modo Apresentação Cliente (`?mode=client`).
+- **Blindagem do Motor BVH-CSG**: proteção contra interseções vazias (0 triângulos), dimensões `NaN`/negativas e limite de profundidade recursiva (`MAX_CSG_DEPTH = 8`).
+- **Timer de Notificações (Toast)**: cancela o timeout anterior via `toastTimerRef` evitando que avisos consecutivos sumam antes da hora.
+
+---
+
 ## [2.7.0] - 2026-12-13
 
 ### Added

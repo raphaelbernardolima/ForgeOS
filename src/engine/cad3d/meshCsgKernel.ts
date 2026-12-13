@@ -88,29 +88,42 @@ export function applyMetricBoxUVs(
   return geom;
 }
 
+const MAX_CSG_DEPTH = 8;
+
+function safeDimM(valMm: number): number {
+  if (!Number.isFinite(valMm) || valMm <= 0) return 0.05;
+  return Math.max(0.01, Math.min(200, valMm * MM_TO_M));
+}
+
 /**
  * Builds a Three.js BufferGeometry in meters (centered at local origin) for ANY CadElement3D,
  * including recursive BVH-CSG boolean meshes (`shapeType === 'csg-mesh'`) with real-world metric UVs.
  */
-export function buildElementBufferGeometry(element: CadElement3D): THREE.BufferGeometry {
-  const geom = buildRawElementBufferGeometry(element);
+export function buildElementBufferGeometry(
+  element: CadElement3D,
+  depth = 0,
+): THREE.BufferGeometry {
+  const geom = buildRawElementBufferGeometry(element, depth);
   if (element.shapeType !== 'text3d' && !element.customTextureUrl) {
     applyMetricBoxUVs(geom, 1.6);
   }
   return geom;
 }
 
-function buildRawElementBufferGeometry(element: CadElement3D): THREE.BufferGeometry {
+function buildRawElementBufferGeometry(
+  element: CadElement3D,
+  depth = 0,
+): THREE.BufferGeometry {
   const [wMm, hMm, dMm] = element.sizeMm;
-  const w = Math.max(0.01, wMm * MM_TO_M);
-  const h = Math.max(0.01, hMm * MM_TO_M);
-  const d = Math.max(0.01, dMm * MM_TO_M);
+  const w = safeDimM(wMm);
+  const h = safeDimM(hMm);
+  const d = safeDimM(dMm);
 
-  // Recursive True BVH-CSG Mesh Boolean!
-  if (element.shapeType === 'csg-mesh' && element.csgRecipe) {
+  // Recursive True BVH-CSG Mesh Boolean with recursion cap & empty-mesh fallback!
+  if (element.shapeType === 'csg-mesh' && element.csgRecipe && depth < MAX_CSG_DEPTH) {
     const { op, base, tool } = element.csgRecipe;
-    const rawBase = buildElementBufferGeometry(base);
-    const rawTool = buildElementBufferGeometry(tool);
+    const rawBase = buildElementBufferGeometry(base, depth + 1);
+    const rawTool = buildElementBufferGeometry(tool, depth + 1);
     const baseGeo = normalizeForCsg(rawBase);
     const toolGeo = normalizeForCsg(rawTool);
     rawBase.dispose();
@@ -136,6 +149,13 @@ function buildRawElementBufferGeometry(element: CadElement3D): THREE.BufferGeome
 
     try {
       const resultBrush = sharedEvaluator.evaluate(baseBrush, toolBrush, mapCsgOp(op));
+      const posAttr = resultBrush.geometry.getAttribute('position');
+      if (!posAttr || posAttr.count < 3) {
+        // Non-overlapping intersection or degenerate cut -> safe fallback to base solid
+        resultBrush.geometry.dispose();
+        toolGeo.dispose();
+        return baseGeo;
+      }
       const outGeo = resultBrush.geometry.clone();
       outGeo.computeVertexNormals();
       resultBrush.geometry.dispose();

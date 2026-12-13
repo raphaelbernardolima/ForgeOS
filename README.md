@@ -4,7 +4,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8%20Strict-3178C6?style=flat-square&logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-114%20tests-6E9F18?style=flat-square&logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-118%20tests-6E9F18?style=flat-square&logo=vitest&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-BVH--CSG%20%2B%20PBR-0F3D3E?style=flat-square&logo=threedotjs&logoColor=white)
 ![Live](https://img.shields.io/badge/Live-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-Offline%20Ready-0F3D3E?style=flat-square)
@@ -12,7 +12,7 @@
 
 > **App em Produção:** https://forgeos-rosy.vercel.app
 
-**ForgeOS v2.8** é um **Estúdio CAD 3D Universal (paridade SketchUp Pro + Construtor Livre por Face estilo Minecraft + LayOut + BIM IFC 4 + BVH-CSG Real), Motor de Engenharia Estrutural ABNT (NBR 8800/6120/6123) e Plataforma de Fabricação** — construído com React 19, TypeScript Strict, Three.js (`@react-three/fiber` + `@react-three/drei` + `three-bvh-csg`), Zustand e PWA offline com auto-update, com UX industrial sóbria inspirada em **Figma / Shapr3D / ForgeFlow**.
+**ForgeOS v2.9** é um **Estúdio CAD 3D Universal (paridade SketchUp Pro + Construtor Livre por Face estilo Minecraft + Furo Vivo em Paredes + LayOut + BIM IFC 4 + BVH-CSG Real), Motor de Engenharia Estrutural ABNT (NBR 8800/6120/6123) e Plataforma de Fabricação** — construído com React 19, TypeScript Strict, Three.js (`@react-three/fiber` + `@react-three/drei` + `three-bvh-csg`), Zustand e PWA offline com auto-update, com UX industrial sóbria inspirada em **Figma / Shapr3D / ForgeFlow**.
 
 Construa **Casas, Mansões, Móveis Planejados, Estruturas Metálicas, Jardins, Terrenos Esculpíveis ou Peças Torneadas do zero** em **milímetros (`mm`), centímetros (`cm`) ou metros (`m`)**, com **Push/Pull Real por Face (`P`) + Duplo Clique Repeat**, **Booleanas de Malha Arbitrária Real (`three-bvh-csg`)**, **Linhas-Guia Pontilhadas da Trena + Transferidor Angular (`T`)**, **Seleção em Caixa (`Shift + Arrastar`)**, **UVs Métricas sem Distorção**, **Detecção de Colisões 3D (Clash Detection)**, **Memorial Estrutural ABNT A4**, **Modo Apresentação para Cliente (`?mode=client`)** e exportação fiel à malha real em **`.GLB`, `.STL`, `.OBJ`, `.DXF`, Relatório BIM IFC 4 (`.CSV`), Prancha LayOut A4 e `.forge`**.
 

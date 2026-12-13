@@ -172,6 +172,8 @@ export interface CadElement3D {
   tubeRadiusMm?: number;
   /** Non-destructive recursive BVH-CSG boolean recipe when shapeType === 'csg-mesh' */
   csgRecipe?: CsgRecipe3D;
+  /** Marks architectural doors/windows that punch live non-destructive holes in overlapping walls */
+  isOpeningCutter?: boolean;
   /** Marks element as an architectural light fixture emitting real Three.js light */
   isLightSource?: boolean;
   lightColorHex?: string;

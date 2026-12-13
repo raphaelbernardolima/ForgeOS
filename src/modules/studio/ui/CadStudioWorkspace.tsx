@@ -148,6 +148,7 @@ export const CadStudioWorkspace: React.FC = () => {
     customElements,
     hiddenLayers,
     activeTool,
+    drawStartPointMm,
     activeProfileType,
     snapMm,
     displayUnit,
@@ -159,8 +160,12 @@ export const CadStudioWorkspace: React.FC = () => {
     past,
     future,
     setTool,
+    setDrawStartPoint,
     setActiveBuilderSlot,
     rotateBuilderGhost90,
+    selectAllElements,
+    copySelectedElements,
+    pasteClipboardElements,
     setLightingMood,
     setClientPresentationMode,
     setActiveProfileType,
@@ -245,6 +250,8 @@ export const CadStudioWorkspace: React.FC = () => {
         setExportMenuOpen(false);
         if (cinemaMode) {
           toggleCinemaMode();
+        } else if (drawStartPointMm) {
+          setDrawStartPoint(null);
         } else if (activeTool !== 'select') {
           setTool('select');
         } else {
@@ -280,6 +287,28 @@ export const CadStudioWorkspace: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && key === 'y') {
         e.preventDefault();
         redo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'a') {
+        e.preventDefault();
+        const count = selectAllElements();
+        flashToast(
+          count > 0
+            ? `${count} peça${count > 1 ? 's' : ''} selecionada${count > 1 ? 's' : ''} · Delete apaga todas`
+            : 'Cena vazia',
+        );
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'c') {
+        e.preventDefault();
+        const copied = copySelectedElements();
+        if (copied > 0) flashToast(`${copied} peça${copied > 1 ? 's' : ''} copiada${copied > 1 ? 's' : ''} (Ctrl+C)`);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'v') {
+        e.preventDefault();
+        const pasted = pasteClipboardElements();
+        if (pasted > 0) flashToast(`${pasted} peça${pasted > 1 ? 's' : ''} colada${pasted > 1 ? 's' : ''} (Ctrl+V)`);
         return;
       }
       if ((e.ctrlKey || e.metaKey) && key === 'd') {
@@ -358,6 +387,7 @@ export const CadStudioWorkspace: React.FC = () => {
         flashToast('Perfil estrutural adicionado');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         deleteSelectedElement();
+        flashToast('Seleção removida · Ctrl+Z desfaz');
       }
     };
 
@@ -367,12 +397,17 @@ export const CadStudioWorkspace: React.FC = () => {
     cinemaMode,
     clientPresentationMode,
     activeTool,
+    drawStartPointMm,
     selectedId,
     toggleCinemaMode,
     setClientPresentationMode,
     setTool,
+    setDrawStartPoint,
     setActiveBuilderSlot,
     rotateBuilderGhost90,
+    selectAllElements,
+    copySelectedElements,
+    pasteClipboardElements,
     setSelectedId,
     undo,
     redo,
@@ -1318,11 +1353,11 @@ export const CadStudioWorkspace: React.FC = () => {
         <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-slate-200/90 bg-white px-3 font-mono text-[10px] text-slate-500 sm:px-4">
           <span className="hidden truncate sm:inline">
             {activeTool === 'select' &&
-              'Selecionar (V) · Clique: selecionar · Shift+Click ou Shift+Arrastar: seleção em caixa · E: construir blocos · Botão Direito: menu 3D'}
+              'Selecionar (V) · Ctrl+A: tudo · Ctrl+C/V: copiar/colar · Shift+Arrastar: caixa · E: blocos · Delete: apagar'}
             {activeTool === 'place' &&
               'Construtor Livre (E) · Clique em qualquer face para empilhar/encaixar · Teclas 1–9 trocam bloco · Espaço gira 90° · Alt+Clique remove'}
             {(activeTool === 'draw' || activeTool === 'wall') &&
-              'Desenho 3D · Snap magnético ativo (140mm) · Setas → / ← travam eixo X / Z · Digite 3.5m ou 80cm no VCB · Esc cancela'}
+              'Paredes Encadeadas (W) · Clique contínuo fecha cômodos em 4 cliques · Setas →/← travam eixo · Esc solta'}
             {activeTool === 'rect' &&
               'Retângulo 3D (R) · 2 cliques no piso para criar laje/bloco · Snap magnético em vértices · Esc cancela'}
             {activeTool === 'circle' &&

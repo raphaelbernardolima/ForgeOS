@@ -5,6 +5,7 @@
  */
 
 import { CAD_MATERIALS } from './materials';
+import { resolveLiveCutouts } from './liveCutouts';
 import { buildElementBufferGeometry } from './meshCsgKernel';
 import { computeElementMassKg, type CadElement3D } from './parametricBuilder';
 
@@ -66,7 +67,7 @@ function normalize(v: Vec3): Vec3 {
  */
 export function exportElementsToStl(elements: CadElement3D[], solidName = 'ForgeOS_Model'): string {
   const safeName = solidName.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const visible = elements.filter((el) => el.visible);
+  const visible = resolveLiveCutouts(elements.filter((el) => el.visible));
   const lines: string[] = [`solid ${safeName}`];
 
   for (const el of visible) {

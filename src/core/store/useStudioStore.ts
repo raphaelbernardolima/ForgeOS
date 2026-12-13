@@ -124,6 +124,7 @@ export interface StudioState {
   measurePoints: [number, number, number][];
   constructionGuides: ConstructionGuide3D[];
   showGuides: boolean;
+  lastPushPullDeltaMm: number | null;
   drawStartPointMm: [number, number, number] | null;
   polygonDraftPointsMm: [number, number][];
   arcDraftPointsMm: [number, number, number][];
@@ -143,6 +144,7 @@ export interface StudioState {
   explodeFactor: number; // 0 to 1
   cinemaMode: boolean;
   walkMode: boolean;
+  clientPresentationMode: boolean;
 
   // Undo / Redo history
   past: StudioSnapshot[];
@@ -158,6 +160,7 @@ export interface StudioState {
   toggleCameraProjection: () => void;
   setCameraFov: (fov: number) => void;
   setSelectedId: (id: string | null) => void;
+  setSelectedIds: (ids: string[]) => void;
   toggleSelectId: (id: string, multi: boolean) => void;
   groupSelectedElements: () => void;
   ungroupSelectedElements: () => void;
@@ -217,6 +220,7 @@ export interface StudioState {
   setExplodeFactor: (factor: number) => void;
   toggleCinemaMode: () => void;
   toggleWalkMode: () => void;
+  setClientPresentationMode: (enabled: boolean) => void;
   saveCameraScene: (name: string, pos: [number, number, number], target: [number, number, number]) => void;
   goToCameraScene: (id: string) => void;
   deleteCameraScene: (id: string) => void;
@@ -347,6 +351,9 @@ function persistSnapshot(snapshot: StudioSnapshot): void {
 const initial = loadInitialSnapshot();
 const UNIT_STORAGE_KEY = 'forgeos:display-unit';
 const initialDisplayUnit = localStorageRepository.load<DisplayUnit>(UNIT_STORAGE_KEY, 'mm');
+const initialClientMode =
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('mode') === 'client';
 
 export const useStudioStore = create<StudioState>((set, get) => {
   const pushHistory = (): { past: StudioSnapshot[]; future: StudioSnapshot[] } => {
@@ -431,6 +438,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     measurePoints: [],
     constructionGuides: [],
     showGuides: true,
+    lastPushPullDeltaMm: null,
     drawStartPointMm: null,
     polygonDraftPointsMm: [],
     arcDraftPointsMm: [],
@@ -448,6 +456,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     explodeFactor: 0,
     cinemaMode: false,
     walkMode: false,
+    clientPresentationMode: initialClientMode,
 
     past: [],
     future: [],
@@ -488,6 +497,13 @@ export const useStudioStore = create<StudioState>((set, get) => {
       }),
     setSelectedId: (selectedId) =>
       set({ selectedId, selectedIds: selectedId ? [selectedId] : [] }),
+    setSelectedIds: (ids) => {
+      const unique = Array.from(new Set(ids));
+      set({
+        selectedId: unique[unique.length - 1] ?? null,
+        selectedIds: unique,
+      });
+    },
     toggleSelectId: (id, multi) => {
       const { parametricElements, customElements, selectedIds } = get();
       const all = [...parametricElements, ...customElements];
@@ -724,6 +740,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         config: pool.config,
         parametricElements: pool.parametricElements,
         customElements: nextCustom,
+        lastPushPullDeltaMm: patch.appliedDeltaMm,
       });
     },
     setDrawStartPoint: (drawStartPointMm) => set({ drawStartPointMm }),
@@ -792,6 +809,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ explodeFactor: Math.max(0, Math.min(1, explodeFactor)) }),
     toggleCinemaMode: () => set((s) => ({ cinemaMode: !s.cinemaMode, walkMode: false })),
     toggleWalkMode: () => set((s) => ({ walkMode: !s.walkMode, cinemaMode: false })),
+    setClientPresentationMode: (clientPresentationMode) => set({ clientPresentationMode }),
 
     saveCameraScene: (name, position, target) =>
       set((s) => ({

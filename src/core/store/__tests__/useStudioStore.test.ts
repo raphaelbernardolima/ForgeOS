@@ -363,8 +363,18 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().pushPullElementFace(el.id, 0, 1, 300);
     const pulled = useStudioStore.getState().customElements.find((e) => e.id === el.id)!;
     expect(pulled.sizeMm[0]).toBe(origWidth + 300);
-    // Opposite (-X) face stays anchored!
+    // Opposite (-X) face stays anchored & lastPushPullDeltaMm is stored for Double-Click Repeat!
     expect(pulled.positionMm[0] - pulled.sizeMm[0] / 2).toBe(origMinX);
+    expect(useStudioStore.getState().lastPushPullDeltaMm).toBe(300);
+
+    // Box Selection (setSelectedIds) & Client Presentation Mode
+    useStudioStore.getState().addFreeformElement('box');
+    const allIds = useStudioStore.getState().customElements.map((e) => e.id);
+    useStudioStore.getState().setSelectedIds(allIds);
+    expect(useStudioStore.getState().selectedIds).toEqual(allIds);
+    useStudioStore.getState().setClientPresentationMode(true);
+    expect(useStudioStore.getState().clientPresentationMode).toBe(true);
+    useStudioStore.getState().setClientPresentationMode(false);
 
     // Construction Guides & Protractor
     useStudioStore.getState().addConstructionGuide([0, 0, 0], [2000, 0, 0], 'line', '2.00 m');

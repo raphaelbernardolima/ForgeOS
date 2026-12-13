@@ -174,7 +174,7 @@ export {
   booleanUnion3D,
 } from './cad3d/solidTools';
 
-export { buildElementBufferGeometry } from './cad3d/meshCsgKernel';
+export { applyMetricBoxUVs, buildElementBufferGeometry } from './cad3d/meshCsgKernel';
 
 export {
   computeFacePushPullPatch,

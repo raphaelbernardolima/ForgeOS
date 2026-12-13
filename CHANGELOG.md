@@ -2,6 +2,46 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-13
+
+### Added
+- **UVs Métricas em Escala Real (`applyMetricBoxUVs`)**: texturas de tijolo, madeira, concreto e mármore preservam escala física idêntica em peças pequenas e grandes sem distorção.
+- **Exportadores `.STL` e `.OBJ` 100% Fiéis à Malha Real**: triangulação direta via `buildElementBufferGeometry` (exporta cilindros, arcos, terrenos, peças torneadas, chanfros e recortes BVH-CSG de verdade).
+- **Duplo Clique Repeat no Push/Pull (`P`)**: duplo clique em qualquer face repete instantaneamente o último deslocamento aplicado.
+- **Seleção em Caixa (Box / Marquee Selection)**: segure `Shift + Arrastar` no viewport para selecionar múltiplas peças de uma vez.
+- **Modo Apresentação para Cliente (`?mode=client`)**: visualizador limpo com alternância Dia/Pôr do Sol/Noite, Orçamento Detalhado e botão **"Aprovar via WhatsApp"**.
+
+### Changed
+- **Modularização do Viewport 3D**: `CadMesh` e `SceneEnvironment` extraídos de `Viewport3D.tsx` para `src/modules/studio/ui/viewport/` (~870 linhas removidas do arquivo principal).
+- **Versionamento**: sincronização de `package.json`, `README.md` e `docs/ROADMAP.md` para `v2.7.0`.
+
+---
+
+## [2.6.0] - 2026-12-10
+
+### Added
+- **Push/Pull Real por Face Clicada (`P`)** mantendo a face oposta 100% ancorada mesmo em peças rotacionadas.
+- **Linhas-Guia Pontilhadas da Trena (`T`) + Transferidor Angular (`30° / 45° / 60°`)** com snap magnético automático.
+- **Booleanas de Malha Arbitrária Real (`three-bvh-csg`)** não-destrutivas (`csg-mesh`) em chunk isolado `vendor-csg`.
+- **PWA Auto-Update** (`cleanupOutdatedCaches`, `skipWaiting`, `clientsClaim` + reload em `controllerchange`).
+
+---
+
+## [2.5.0] - 2026-12-10
+
+### Added
+- **Motor Visual ArchViz PBR**: água periódica sem emendas, vidro arquitetônico cristalino, luz solar quente + horizonte com fog e arestas hairline estilo SketchUp.
+
+---
+
+## [2.2.0 - 2.4.0] - 2026-12-10
+
+### Added
+- **Engenharia Pro ABNT (NBR 8800/6120/6123)**: flambagem de Euler, cargas de vento, marcador CoG 3D, Clash Detection 3D e Memorial A4 imprimível.
+- **UX Detox Industrial**: barra lateral de 7 grupos retráteis, Inspetor em acordeões Figma, Outliner com busca/olho/cadeado, Bottom Sheet mobile, HUD ao vivo no Gizmo e `Alt + Arrastar` para clonar.
+
+---
+
 ## [2.0.0] - 2026-12-10
 
 ### Added

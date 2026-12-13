@@ -91,4 +91,25 @@ describe('meshCsgKernel (Arbitrary-Mesh BVH-CSG Engine via three-bvh-csg)', () =
     gUnion.dispose();
     gIntersect.dispose();
   });
+
+  it('applies real-world metric Box UVs so long walls keep identical texture scale to small columns', () => {
+    const smallWall = buildElementBufferGeometry({ ...BASE_BLOCK, sizeMm: [2000, 2000, 200] });
+    const longWall = buildElementBufferGeometry({ ...BASE_BLOCK, sizeMm: [6000, 2000, 200] });
+
+    const uvSpanU = (g: ReturnType<typeof buildElementBufferGeometry>) => {
+      const uv = g.getAttribute('uv');
+      let minU = Infinity;
+      let maxU = -Infinity;
+      for (let i = 0; i < uv.count; i++) {
+        minU = Math.min(minU, uv.getX(i));
+        maxU = Math.max(maxU, uv.getX(i));
+      }
+      return maxU - minU;
+    };
+
+    const ratio = uvSpanU(longWall) / uvSpanU(smallWall);
+    expect(ratio).toBeCloseTo(3.0, 2);
+    smallWall.dispose();
+    longWall.dispose();
+  });
 });

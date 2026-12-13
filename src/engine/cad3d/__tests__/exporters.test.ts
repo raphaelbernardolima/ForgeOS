@@ -9,7 +9,7 @@ import {
 } from '@/engine';
 
 describe('ForgeOS CAD Exporters & Tape Measure', () => {
-  it('exports valid ASCII STL with 12 triangles per visible element', () => {
+  it('exports valid ASCII STL with true triangulated geometry per visible element', () => {
     const elements = buildParametricScene(DEFAULT_MODEL_CONFIG);
     const stl = exportElementsToStl(elements, 'G-750 Vanguard');
 
@@ -17,21 +17,42 @@ describe('ForgeOS CAD Exporters & Tape Measure', () => {
     expect(stl.endsWith('endsolid G-750_Vanguard')).toBe(true);
 
     const facetCount = (stl.match(/facet normal/g) ?? []).length;
-    expect(facetCount).toBe(elements.length * 12);
+    expect(facetCount).toBeGreaterThanOrEqual(elements.length * 12);
   });
 
   it('excludes hidden elements from STL and CSV exports', () => {
-    const elements = buildParametricScene(DEFAULT_MODEL_CONFIG).map((el, i) =>
-      i === 0 ? { ...el, visible: false } : el,
-    );
+    const allElements = buildParametricScene(DEFAULT_MODEL_CONFIG);
+    const allFacets = (exportElementsToStl(allElements).match(/facet normal/g) ?? []).length;
+    const elements = allElements.map((el, i) => (i === 0 ? { ...el, visible: false } : el));
     const visibleCount = elements.filter((e) => e.visible).length;
 
     const stl = exportElementsToStl(elements);
-    expect((stl.match(/facet normal/g) ?? []).length).toBe(visibleCount * 12);
+    expect((stl.match(/facet normal/g) ?? []).length).toBeLessThan(allFacets);
 
     const csv = exportCutListCsv(elements);
     const lines = csv.trim().split('\n');
     expect(lines.length).toBe(visibleCount + 1); // header + visible rows
+  });
+
+  it('exports real curved cylinder and BVH-CSG boolean triangles to STL (not 12-triangle boxes)', () => {
+    const cylinder = {
+      id: 'cyl-stl',
+      name: 'Coluna Redonda',
+      shapeType: 'cylinder' as const,
+      layer: 'custom' as const,
+      positionMm: [0, 1500, 0] as [number, number, number],
+      sizeMm: [400, 3000, 400] as [number, number, number],
+      rotationRad: [0, 0, 0] as [number, number, number],
+      material: 'concrete' as const,
+      wallThicknessMm: 50,
+      hollowProfile: false,
+      isParametric: false,
+      locked: false,
+      visible: true,
+    };
+    const stl = exportElementsToStl([cylinder], 'Cylinder_Test');
+    const facetCount = (stl.match(/facet normal/g) ?? []).length;
+    expect(facetCount).toBeGreaterThan(50);
   });
 
   it('generates UTF-8 BOM CSV with millimeter specs and mass column', () => {

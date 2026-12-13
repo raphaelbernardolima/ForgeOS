@@ -17,12 +17,27 @@ const BOX_EL: CadElement3D = {
   isParametric: false,
 };
 
-describe('exportElementsToObj (Wavefront .OBJ Exporter)', () => {
-  it('generates valid Wavefront .OBJ groups, vertices, and quad faces', () => {
+const CYL_EL: CadElement3D = {
+  ...BOX_EL,
+  id: 'c1',
+  name: 'Pilar Cilindrico',
+  shapeType: 'cylinder',
+  sizeMm: [400, 2800, 400],
+};
+
+describe('exportElementsToObj (True-Mesh Wavefront .OBJ Exporter)', () => {
+  it('generates valid Wavefront .OBJ groups, vertices, normals, and triangulated faces', () => {
     const obj = exportElementsToObj([BOX_EL], 'Casa_Moderna');
     expect(obj).toContain('o Casa_Moderna');
     expect(obj).toContain('g Bloco_Teste');
-    expect(obj.split('\n').filter((l) => l.startsWith('v ')).length).toBe(8);
-    expect(obj.split('\n').filter((l) => l.startsWith('f ')).length).toBe(6);
+    expect(obj.split('\n').filter((l) => l.startsWith('v ')).length).toBe(36);
+    expect(obj.split('\n').filter((l) => l.startsWith('vn ')).length).toBe(36);
+    expect(obj.split('\n').filter((l) => l.startsWith('f ')).length).toBe(12);
+  });
+
+  it('exports true curved geometry for non-box shapes like cylinders', () => {
+    const obj = exportElementsToObj([CYL_EL], 'Pilar_Curvo');
+    const faceCount = obj.split('\n').filter((l) => l.startsWith('f ')).length;
+    expect(faceCount).toBeGreaterThan(50);
   });
 });

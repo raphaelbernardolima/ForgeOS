@@ -32,8 +32,14 @@ Plano de evolução do **ForgeOS** — do protótipo inicial até um **Estúdio 
 - [x] Blindagem de produção (`StudioErrorBoundary` + recuperação `webglcontextlost`) + `WelcomeQuickStart` + **88 testes unitários**
 - [x] Módulo ERP (`src/modules/erp/`) totalmente opcional e carregado sob demanda (`React.lazy`)
 
+## Fase 4.5 — Engenharia Pro ABNT, ArchViz PBR & SketchUp Precision Core *(Concluída — v2.2 → v2.7)*
+- [x] Deploy contínuo em produção na Vercel (`https://forgeos-rosy.vercel.app`) com Rulesets GitHub protegendo `main`, `develop` e tags `v*`
+- [x] Engenharia Estrutural ABNT (NBR 8800/6120/6123): flambagem de Euler, cargas dinâmicas de vento, marcador CoG 3D, Clash Detection 3D e Memorial A4 imprimível
+- [x] UX Detox Industrial (barra lateral 7 grupos retráteis, Inspetor em acordeões Figma, Outliner com busca/olho/cadeado, Bottom Sheet mobile, HUD ao vivo no Gizmo e Alt+Arrastar clone)
+- [x] Motor Visual ArchViz PBR: água com cáusticas periódicas sem emendas, vidro arquitetônico cristalino, luz solar quente + horizonte com fog, arestas hairline SketchUp e UVs métricas em escala real
+- [x] Push/Pull Real por Face (`P`) + Duplo Clique Repeat, Linhas-Guia Pontilhadas + Transferidor (`30°/45°/60°`), Booleanas de Malha Arbitrária Real (`three-bvh-csg`), Seleção em Caixa (`Shift + Arrastar`), Exportadores `.STL`/`.OBJ` fiéis à malha e **Modo Apresentação Cliente (`?mode=client`)**
+
 ## Fase 5 — v3.0 SaaS, Nuvem & IA *(Próxima Fronteira)*
-- [ ] Deploy público contínuo em produção (Vercel com `vercel.json`)
 - [ ] Contas de usuário, sincronização em nuvem e links curtos reais via **Supabase** (equivalente ao Trimble Connect)
 - [ ] **3D Warehouse Comunitário** para publicação e busca de blocos/componentes `.forge`
 - [ ] **Render Fotorrealista por IA** (geração de imagem estilo V-Ray/Lumion a partir do snapshot da câmera 3D)

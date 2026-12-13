@@ -5,6 +5,7 @@
  */
 
 import { CAD_MATERIALS } from './materials';
+import { buildElementBufferGeometry } from './meshCsgKernel';
 import { computeElementMassKg, type CadElement3D } from './parametricBuilder';
 
 type Vec3 = [number, number, number];
@@ -57,24 +58,10 @@ function normalize(v: Vec3): Vec3 {
   return [v[0] / len, v[1] / len, v[2] / len];
 }
 
-// 12 triangles of a unit box centered at origin
-const BOX_TRIANGLES: [number, number, number][] = [
-  // Front (+Z)
-  [4, 5, 6], [4, 6, 7],
-  // Back (-Z)
-  [1, 0, 3], [1, 3, 2],
-  // Top (+Y)
-  [3, 7, 6], [3, 6, 2],
-  // Bottom (-Y)
-  [0, 1, 5], [0, 5, 4],
-  // Right (+X)
-  [5, 1, 2], [5, 2, 6],
-  // Left (-X)
-  [0, 4, 7], [0, 7, 3],
-];
-
 /**
- * Exports all visible 3D CAD elements to standard ASCII STL format (units: mm).
+ * Exports all visible 3D CAD elements to standard ASCII STL format (units: mm)
+ * using the true triangulated mesh from `buildElementBufferGeometry` (supports cylinders,
+ * curved arc walls, lathe shapes, terrain, bevels, and BVH-CSG boolean cutouts).
  * Z-up conversion is applied so models open upright in SketchUp, Fusion 360, and slicers.
  */
 export function exportElementsToStl(elements: CadElement3D[], solidName = 'ForgeOS_Model'): string {
@@ -83,43 +70,43 @@ export function exportElementsToStl(elements: CadElement3D[], solidName = 'Forge
   const lines: string[] = [`solid ${safeName}`];
 
   for (const el of visible) {
-    const [hw, hh, hd] = [el.sizeMm[0] / 2, el.sizeMm[1] / 2, el.sizeMm[2] / 2];
+    const rawGeo = buildElementBufferGeometry(el);
+    const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
+    const posAttr = geo.getAttribute('position');
     const [px, py, pz] = el.positionMm;
 
-    const localCorners: Vec3[] = [
-      [-hw, -hh, -hd], // 0
-      [hw, -hh, -hd],  // 1
-      [hw, hh, -hd],   // 2
-      [-hw, hh, -hd],  // 3
-      [-hw, -hh, hd],  // 4
-      [hw, -hh, hd],   // 5
-      [hw, hh, hd],    // 6
-      [-hw, hh, hd],   // 7
-    ];
+    if (posAttr && posAttr.count >= 3) {
+      const toWorldZUp = (idx: number): Vec3 => {
+        const localMm: Vec3 = [
+          posAttr.getX(idx) * 1000,
+          posAttr.getY(idx) * 1000,
+          posAttr.getZ(idx) * 1000,
+        ];
+        const r = rotateEulerXYZ(localMm, el.rotationRad);
+        const wx = r[0] + px;
+        const wy = r[1] + py;
+        const wz = r[2] + pz;
+        return [wx, -wz, wy];
+      };
 
-    // Apply rotation, translate in Y-up, then convert (x, y, z) -> (x, -z, y) for Z-up CAD compatibility
-    const worldCorners: Vec3[] = localCorners.map((c) => {
-      const r = rotateEulerXYZ(c, el.rotationRad);
-      const wx = r[0] + px;
-      const wy = r[1] + py;
-      const wz = r[2] + pz;
-      return [wx, -wz, wy];
-    });
+      for (let i = 0; i + 2 < posAttr.count; i += 3) {
+        const v0 = toWorldZUp(i);
+        const v1 = toWorldZUp(i + 1);
+        const v2 = toWorldZUp(i + 2);
+        const n = normalize(cross(sub(v1, v0), sub(v2, v0)));
 
-    for (const [i0, i1, i2] of BOX_TRIANGLES) {
-      const v0 = worldCorners[i0];
-      const v1 = worldCorners[i1];
-      const v2 = worldCorners[i2];
-      const n = normalize(cross(sub(v1, v0), sub(v2, v0)));
-
-      lines.push(`  facet normal ${n[0].toFixed(5)} ${n[1].toFixed(5)} ${n[2].toFixed(5)}`);
-      lines.push('    outer loop');
-      lines.push(`      vertex ${v0[0].toFixed(2)} ${v0[1].toFixed(2)} ${v0[2].toFixed(2)}`);
-      lines.push(`      vertex ${v1[0].toFixed(2)} ${v1[1].toFixed(2)} ${v1[2].toFixed(2)}`);
-      lines.push(`      vertex ${v2[0].toFixed(2)} ${v2[1].toFixed(2)} ${v2[2].toFixed(2)}`);
-      lines.push('    endloop');
-      lines.push('  endfacet');
+        lines.push(`  facet normal ${n[0].toFixed(5)} ${n[1].toFixed(5)} ${n[2].toFixed(5)}`);
+        lines.push('    outer loop');
+        lines.push(`      vertex ${v0[0].toFixed(2)} ${v0[1].toFixed(2)} ${v0[2].toFixed(2)}`);
+        lines.push(`      vertex ${v1[0].toFixed(2)} ${v1[1].toFixed(2)} ${v1[2].toFixed(2)}`);
+        lines.push(`      vertex ${v2[0].toFixed(2)} ${v2[1].toFixed(2)} ${v2[2].toFixed(2)}`);
+        lines.push('    endloop');
+        lines.push('  endfacet');
+      }
     }
+
+    if (geo !== rawGeo) geo.dispose();
+    rawGeo.dispose();
   }
 
   lines.push(`endsolid ${safeName}`);

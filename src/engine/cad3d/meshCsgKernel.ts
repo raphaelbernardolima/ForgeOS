@@ -47,10 +47,60 @@ function mapCsgOp(op: CsgBooleanOp): typeof SUBTRACTION {
 }
 
 /**
+ * Projects real-world metric Box/Triplanar UVs onto any BufferGeometry so textures
+ * (brick, wood grain, concrete panels, marble) keep identical physical scale across
+ * 1m columns and 10m walls — eliminating UV stretching completely.
+ */
+export function applyMetricBoxUVs(
+  geom: THREE.BufferGeometry,
+  tileMeters = 1.6,
+): THREE.BufferGeometry {
+  const pos = geom.getAttribute('position');
+  if (!pos || pos.count === 0) return geom;
+  if (!geom.getAttribute('normal')) {
+    geom.computeVertexNormals();
+  }
+  const norm = geom.getAttribute('normal');
+  const invTile = 1 / Math.max(0.1, tileMeters);
+  const uvs = new Float32Array(pos.count * 2);
+
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const ax = norm ? Math.abs(norm.getX(i)) : 0;
+    const ay = norm ? Math.abs(norm.getY(i)) : 1;
+    const az = norm ? Math.abs(norm.getZ(i)) : 0;
+
+    if (ay >= ax && ay >= az) {
+      uvs[i * 2] = x * invTile;
+      uvs[i * 2 + 1] = z * invTile;
+    } else if (ax >= ay && ax >= az) {
+      uvs[i * 2] = z * invTile;
+      uvs[i * 2 + 1] = y * invTile;
+    } else {
+      uvs[i * 2] = x * invTile;
+      uvs[i * 2 + 1] = y * invTile;
+    }
+  }
+
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geom;
+}
+
+/**
  * Builds a Three.js BufferGeometry in meters (centered at local origin) for ANY CadElement3D,
- * including recursive BVH-CSG boolean meshes (`shapeType === 'csg-mesh'`).
+ * including recursive BVH-CSG boolean meshes (`shapeType === 'csg-mesh'`) with real-world metric UVs.
  */
 export function buildElementBufferGeometry(element: CadElement3D): THREE.BufferGeometry {
+  const geom = buildRawElementBufferGeometry(element);
+  if (element.shapeType !== 'text3d' && !element.customTextureUrl) {
+    applyMetricBoxUVs(geom, 1.6);
+  }
+  return geom;
+}
+
+function buildRawElementBufferGeometry(element: CadElement3D): THREE.BufferGeometry {
   const [wMm, hMm, dMm] = element.sizeMm;
   const w = Math.max(0.01, wMm * MM_TO_M);
   const h = Math.max(0.01, hMm * MM_TO_M);

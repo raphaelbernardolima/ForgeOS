@@ -5,16 +5,19 @@ import {
   Briefcase,
   BrickWall,
   Camera,
+  CheckCircle2,
   ChevronDown,
   Circle,
   Code2,
   Columns3,
   Download,
+  Eye,
   FileSpreadsheet,
   FolderKanban,
   HelpCircle,
   Link2,
   Maximize2,
+  Moon,
   MousePointer2,
   Move,
   PaintBucket,
@@ -29,6 +32,8 @@ import {
   Search,
   Spline,
   Square,
+  Sun,
+  Sunset,
   Undo2,
   Upload,
   Waves,
@@ -37,6 +42,7 @@ import {
   DISPLAY_UNITS,
   METAL_PROFILE_LIST,
   SHOWROOM_TEMPLATES,
+  computeEngineeringSummary3D,
   encodeSceneToHash,
   exportBimReportCsv,
   exportCutListCsv,
@@ -47,6 +53,7 @@ import {
   formatLength,
   type MetalProfileType,
 } from '@/engine';
+import { formatCurrencyBRL } from '@/core/utils/formatters';
 import { useStudioStore, type StudioTool } from '@/core/store/useStudioStore';
 import { Viewport3D } from './Viewport3D';
 import { StudioInspector } from './StudioInspector';
@@ -143,11 +150,15 @@ export const CadStudioWorkspace: React.FC = () => {
     snapMm,
     displayUnit,
     structuralLoads,
+    lightingMood,
     cinemaMode,
+    clientPresentationMode,
     selectedId,
     past,
     future,
     setTool,
+    setLightingMood,
+    setClientPresentationMode,
     setActiveProfileType,
     setSelectedId,
     setDisplayUnit,
@@ -417,21 +428,40 @@ export const CadStudioWorkspace: React.FC = () => {
     flashToast('Relatório BIM IFC 4 exportado (.csv)');
   };
 
-  const handleCopyShareLink = async () => {
+  const handleCopyShareLink = async (asClientPresentation = false) => {
     setExportMenuOpen(false);
     try {
       const hash = encodeSceneToHash(config, customElements);
-      const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
-      window.history.replaceState(null, '', hash);
+      const query = asClientPresentation ? '?mode=client' : '';
+      const shareUrl = `${window.location.origin}${window.location.pathname}${query}${hash}`;
+      if (!asClientPresentation) {
+        window.history.replaceState(null, '', hash);
+      }
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        flashToast('Link 3D copiado! Cole no WhatsApp ou navegador.');
+        flashToast(
+          asClientPresentation
+            ? 'Link de Apresentação (Cliente) copiado! Envie no WhatsApp.'
+            : 'Link 3D copiado! Cole no WhatsApp ou navegador.',
+        );
       } else {
         flashToast('URL atualizada com a cena 3D!');
       }
     } catch {
       flashToast('Não foi possível gerar o link compartilhável.');
     }
+  };
+
+  const handleApproveViaWhatsApp = () => {
+    const visible = getVisibleElements();
+    const summary = computeEngineeringSummary3D(visible);
+    const msg = [
+      `Olá! Acabei de revisar o projeto 3D *${config.modelCode}* no ForgeOS e gostaria de aprovar o orçamento.`,
+      `• Dimensões: ${formatLength(config.widthMm, displayUnit)} × ${formatLength(config.heightMm, displayUnit)}`,
+      `• Peças: ${summary.elementCount} · Massa: ${summary.estimatedMassKg.toFixed(1)} kg`,
+      `• Estimativa: ${formatCurrencyBRL(summary.totalEstimateBRL)}`,
+    ].join('\n');
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleSnapshotPng = () => {
@@ -477,7 +507,7 @@ export const CadStudioWorkspace: React.FC = () => {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#F8FAFC] text-slate-900">
       {/* Ultra-Clean Linear / Figma Top Bar (54px) */}
-      {!cinemaMode && (
+      {!cinemaMode && !clientPresentationMode && (
         <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-200/90 bg-white/95 px-4 backdrop-blur-md">
           {/* Left: Brand + Model Switcher (opens Showroom) + Projects Hub */}
           <div className="flex items-center gap-2">
@@ -653,11 +683,30 @@ export const CadStudioWorkspace: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleCopyShareLink()}
+                      onClick={() => void handleCopyShareLink(false)}
                       className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
                     >
                       <Link2 className="h-3.5 w-3.5 text-slate-400" />
-                      Copiar Link 3D Compartilhável
+                      Copiar Link 3D (Editor)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyShareLink(true)}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-[#0F3D3E] hover:bg-[#E6F0F0]"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-[#0F3D3E]" />
+                      Link de Apresentação (Cliente)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExportMenuOpen(false);
+                        setClientPresentationMode(true);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 text-slate-400" />
+                      Pré-visualizar Modo Cliente
                     </button>
                     <button
                       type="button"
@@ -732,7 +781,7 @@ export const CadStudioWorkspace: React.FC = () => {
           )}
 
           {/* Compact 7-Group Left Tool Rail with Figma/Shapr3D Flyouts (Fits 13" laptops effortlessly) */}
-          {!cinemaMode && (
+          {!cinemaMode && !clientPresentationMode && (
             <nav
               aria-label="Ferramentas CAD"
               onMouseLeave={() => setOpenFlyout(null)}
@@ -1052,8 +1101,84 @@ export const CadStudioWorkspace: React.FC = () => {
             sceneGroupRef={sceneGroupRef}
           />
 
+          {/* Clean Client Presentation Overlay (?mode=client) */}
+          {clientPresentationMode && (
+            <>
+              <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex flex-wrap items-center justify-between gap-2">
+                <div className="pointer-events-auto flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-2 shadow-xl backdrop-blur-md">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#0F3D3E] font-mono text-xs font-bold text-white">
+                    F
+                  </div>
+                  <div>
+                    <p className="font-display text-sm font-extrabold text-slate-900">
+                      {currentTemplateName}
+                    </p>
+                    <p className="font-mono text-[10px] text-slate-500">
+                      Apresentação 3D Interativa · Arraste para girar · Scroll para zoom
+                    </p>
+                  </div>
+                </div>
+
+                <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white/95 p-1.5 shadow-xl backdrop-blur-md">
+                  {(
+                    [
+                      { id: 'day', label: 'Dia', icon: <Sun className="h-3.5 w-3.5" /> },
+                      { id: 'sunset', label: 'Pôr do Sol', icon: <Sunset className="h-3.5 w-3.5" /> },
+                      { id: 'night', label: 'Noite', icon: <Moon className="h-3.5 w-3.5" /> },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setLightingMood(m.id)}
+                      className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                        lightingMood === m.id
+                          ? 'bg-[#0F3D3E] text-white'
+                          : 'text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {m.icon}
+                      <span className="hidden sm:inline">{m.label}</span>
+                    </button>
+                  ))}
+                  <span className="mx-1 h-4 w-px bg-slate-200" />
+                  <button
+                    type="button"
+                    onClick={() => setClientPresentationMode(false)}
+                    className="rounded-xl px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    Abrir no Editor CAD
+                  </button>
+                </div>
+              </div>
+
+              <div className="pointer-events-none absolute inset-x-4 bottom-5 z-20 flex justify-center">
+                <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-2xl backdrop-blur-md">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuoteThumbnail(captureThumbnail());
+                      setQuoteModalOpen(true);
+                    }}
+                    className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 transition-colors hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                  >
+                    Ver Orçamento Detalhado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApproveViaWhatsApp}
+                    className="flex items-center gap-1.5 rounded-xl bg-[#0F3D3E] px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors hover:bg-[#0B2F30]"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    Aprovar via WhatsApp
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+
           {/* Reopen Right Inspector Pill (Desktop when collapsed) */}
-          {!cinemaMode && !inspectorOpen && (
+          {!cinemaMode && !clientPresentationMode && !inspectorOpen && (
             <button
               type="button"
               onClick={() => setInspectorOpen(true)}
@@ -1066,7 +1191,7 @@ export const CadStudioWorkspace: React.FC = () => {
           )}
 
           {/* Mobile Floating Drawer Trigger (keeps 3D canvas full-screen on phones/tablets) */}
-          {!cinemaMode && (
+          {!cinemaMode && !clientPresentationMode && (
             <button
               type="button"
               onClick={() => setMobileDrawerOpen((v) => !v)}
@@ -1077,7 +1202,7 @@ export const CadStudioWorkspace: React.FC = () => {
             </button>
           )}
 
-          {!cinemaMode && (
+          {!cinemaMode && !clientPresentationMode && (
             <WelcomeQuickStart
               onStartBlank={() => {
                 setTemplate('blank-canvas');
@@ -1090,7 +1215,7 @@ export const CadStudioWorkspace: React.FC = () => {
         </main>
 
         {/* Right Figma-Style Collapsible Inspector (Desktop) */}
-        {!cinemaMode && inspectorOpen && (
+        {!cinemaMode && !clientPresentationMode && inspectorOpen && (
           <div className="hidden h-full lg:block">
             <StudioInspector
               onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
@@ -1107,7 +1232,7 @@ export const CadStudioWorkspace: React.FC = () => {
         )}
 
         {/* Mobile Slide-Up Bottom Sheet Inspector Drawer */}
-        {!cinemaMode && mobileDrawerOpen && (
+        {!cinemaMode && !clientPresentationMode && mobileDrawerOpen && (
           <div className="fixed inset-x-0 bottom-0 z-30 h-[62vh] overflow-hidden rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl lg:hidden">
             <StudioInspector
               onOpenCutOptimizer={() => setCutOptimizerOpen(true)}
@@ -1125,11 +1250,11 @@ export const CadStudioWorkspace: React.FC = () => {
       </div>
 
       {/* Subtle SketchUp Pro Dynamic Status Hint Bar + Universal Unit Switcher (mm | cm | m) */}
-      {!cinemaMode && (
+      {!cinemaMode && !clientPresentationMode && (
         <footer className="flex h-7 shrink-0 items-center justify-between gap-3 border-t border-slate-200/90 bg-white px-3 font-mono text-[10px] text-slate-500 sm:px-4">
           <span className="hidden truncate sm:inline">
             {activeTool === 'select' &&
-              'Selecionar (V) · Clique: selecionar · Shift+Click: multi · Botão Direito: menu 3D · F: focar · Shift+Z: enquadrar tudo'}
+              'Selecionar (V) · Clique: selecionar · Shift+Click ou Shift+Arrastar: seleção em caixa · Botão Direito: menu 3D · F: focar'}
             {(activeTool === 'draw' || activeTool === 'wall') &&
               'Desenho 3D · Snap magnético ativo (140mm) · Setas → / ← travam eixo X / Z · Digite 3.5m ou 80cm no VCB · Esc cancela'}
             {activeTool === 'rect' &&
@@ -1149,7 +1274,7 @@ export const CadStudioWorkspace: React.FC = () => {
             {activeTool === 'move' &&
               'Mover (M) · Arraste as setas do Gizmo 3D (grupos se movem juntos!) · O: offset · H: ocultar'}
             {activeTool === 'extrude' &&
-              'Push / Pull (P) · Arraste as alças para esticar a peça · Componentes sincronizam automaticamente'}
+              'Push / Pull por Face (P) · Arraste qualquer face · Duplo clique em outra face repete a última medida'}
             {activeTool === 'rotate' &&
               'Rotacionar (Q) · Arraste os anéis do Gizmo 3D (snap 15°) · Botão Direito para +90° rápido'}
             {activeTool === 'measure' &&

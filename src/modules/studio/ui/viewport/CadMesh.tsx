@@ -67,6 +67,7 @@ export interface CadMeshProps {
   paintMode: boolean;
   eyedropperMode: boolean;
   pushPullFaceMode: boolean;
+  placeMode?: boolean;
   lastPushPullDeltaMm: number | null;
   readOnly?: boolean;
   clippingPlanes: THREE.Plane[];
@@ -75,6 +76,12 @@ export interface CadMeshProps {
   onPaint: (id: string) => void;
   onSampleColor: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
+  onPlaceHover?: (hitPtMm: [number, number, number], worldNormal: [number, number, number]) => void;
+  onPlaceClick?: (
+    hitPtMm: [number, number, number],
+    worldNormal: [number, number, number],
+    breakElementId?: string,
+  ) => void;
   onDraggingChange: (dragging: boolean) => void;
   onPushPullFace: (id: string, faceAxis: 0 | 1 | 2, faceSign: 1 | -1, deltaMm: number) => void;
   onCommitTransform: (
@@ -111,6 +118,7 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
   paintMode,
   eyedropperMode,
   pushPullFaceMode,
+  placeMode = false,
   lastPushPullDeltaMm,
   readOnly = false,
   clippingPlanes,
@@ -119,6 +127,8 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
   onPaint,
   onSampleColor,
   onMeasureClick,
+  onPlaceHover,
+  onPlaceClick,
   onDraggingChange,
   onPushPullFace,
   onCommitTransform,
@@ -304,9 +314,32 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
     }
   };
 
+  const toWorldFaceNormal = (localNormal: THREE.Vector3): [number, number, number] => {
+    const euler = new THREE.Euler(
+      element.rotationRad[0],
+      element.rotationRad[1],
+      element.rotationRad[2],
+    );
+    const wn = localNormal.clone().applyEuler(euler).normalize();
+    return [wn.x, wn.y, wn.z];
+  };
+
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (readOnly || drawMode) return;
+    if (placeMode) {
+      if (e.altKey) {
+        onPlaceClick?.([0, 0, 0], [0, 1, 0], element.id);
+        return;
+      }
+      if (e.face?.normal) {
+        onPlaceClick?.(
+          [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
+          toWorldFaceNormal(e.face.normal),
+        );
+      }
+      return;
+    }
     if (eyedropperMode) {
       onSampleColor(element.id);
       return;
@@ -509,6 +542,14 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
       onDoubleClick={handleDoubleClick}
       onPointerDown={handleFacePointerDown}
       onPointerMove={(e) => {
+        if (placeMode && !readOnly && e.face?.normal) {
+          e.stopPropagation();
+          onPlaceHover?.(
+            [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
+            toWorldFaceNormal(e.face.normal),
+          );
+          return;
+        }
         if (!canFacePushPull || faceDrag) return;
         if (e.face?.normal) {
           e.stopPropagation();
@@ -525,12 +566,17 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
         if (readOnly) return;
         e.stopPropagation();
         setHovered(true);
-        if (canFacePushPull && e.face?.normal && !faceDrag) {
+        if (placeMode && e.face?.normal) {
+          onPlaceHover?.(
+            [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
+            toWorldFaceNormal(e.face.normal),
+          );
+        } else if (canFacePushPull && e.face?.normal && !faceDrag) {
           setHoveredFace(normalToBoxFace(e.face.normal));
         }
         document.body.style.cursor = canFacePushPull
           ? 'ns-resize'
-          : measureMode || drawMode
+          : placeMode || measureMode || drawMode
             ? 'crosshair'
             : 'pointer';
       }}

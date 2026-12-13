@@ -32,7 +32,10 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BUILDER_HOTBAR_BLOCKS,
   analyzeStructure,
+  buildElementBufferGeometry,
+  computeFaceSnapPlacement,
   computeMeasure3D,
   formatLength,
   parseMeasurementInput,
@@ -140,6 +143,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
+  const [placeGhostPosMm, setPlaceGhostPosMm] = useState<[number, number, number] | null>(null);
   const [hoverSnapKind, setHoverSnapKind] = useState<SnapKind>('grid');
   const [axisLock, setAxisLock] = useState<AxisLock>('none');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -153,6 +157,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     hiddenLayers,
     hiddenElementIds,
     activeTool,
+    activeBuilderSlot,
+    builderRotationYRad,
     activePaintColorHex,
     renderMode,
     lightingMood,
@@ -161,6 +167,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     snapMm,
     displayUnit,
     setTool,
+    setActiveBuilderSlot,
+    rotateBuilderGhost90,
+    placeBuilderBlockAt,
+    removeElementById,
     setSelectedId,
     setSelectedIds,
     toggleSelectId,
@@ -289,8 +299,76 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const widthM = config.widthMm * MM_TO_M;
   const heightM = config.heightMm * MM_TO_M;
   const gizmoMode = toolToGizmoMode(activeTool);
+  const placeMode = activeTool === 'place';
   const pushPullFaceMode = activeTool === 'extrude';
   const measureMode = activeTool === 'measure';
+  const activeBuilderPreset = useMemo(
+    () =>
+      BUILDER_HOTBAR_BLOCKS.find((b) => b.slot === activeBuilderSlot) ??
+      BUILDER_HOTBAR_BLOCKS[0],
+    [activeBuilderSlot],
+  );
+  const placeGhostGeometry = useMemo(() => {
+    if (!placeMode) return null;
+    return buildElementBufferGeometry({
+      id: 'ghost-preview',
+      name: activeBuilderPreset.label,
+      shapeType: activeBuilderPreset.shapeType,
+      layer: 'custom',
+      positionMm: [0, 0, 0],
+      sizeMm: activeBuilderPreset.sizeMm,
+      rotationRad: [0, 0, 0],
+      material: activeBuilderPreset.material,
+      hollowProfile: false,
+      wallThicknessMm: 100,
+      visible: true,
+      locked: false,
+      isParametric: false,
+    });
+  }, [placeMode, activeBuilderPreset]);
+
+  useEffect(() => {
+    return () => {
+      placeGhostGeometry?.dispose();
+    };
+  }, [placeGhostGeometry]);
+
+  useEffect(() => {
+    if (!placeMode) setPlaceGhostPosMm(null);
+  }, [placeMode]);
+
+  const handlePlaceHover = (
+    hitPtMm: [number, number, number],
+    worldNormal: [number, number, number],
+  ) => {
+    const posMm = computeFaceSnapPlacement(
+      hitPtMm,
+      worldNormal,
+      activeBuilderPreset.sizeMm,
+      builderRotationYRad,
+      Math.max(50, snapMm),
+    );
+    setPlaceGhostPosMm(posMm);
+  };
+
+  const handlePlaceClick = (
+    hitPtMm: [number, number, number],
+    worldNormal: [number, number, number],
+    breakElementId?: string,
+  ) => {
+    if (breakElementId) {
+      removeElementById(breakElementId);
+      return;
+    }
+    const posMm = computeFaceSnapPlacement(
+      hitPtMm,
+      worldNormal,
+      activeBuilderPreset.sizeMm,
+      builderRotationYRad,
+      Math.max(50, snapMm),
+    );
+    placeBuilderBlockAt(posMm);
+  };
   const wallMode = activeTool === 'wall';
   const rectMode = activeTool === 'rect';
   const circleMode = activeTool === 'circle';
@@ -846,6 +924,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </div>
         )}
 
+        {placeMode && !clientPresentationMode && (
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-[#0F3D3E] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
+            <span>
+              Construtor Livre (E): clique em qualquer face para encaixar{' '}
+              <strong>{activeBuilderPreset.label}</strong> · Espaço gira 90° · Alt+Clique remove
+            </span>
+            <button
+              type="button"
+              onClick={rotateBuilderGhost90}
+              className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold hover:bg-white/25"
+            >
+              {Math.round(((builderRotationYRad * 180) / Math.PI) % 360)}°
+            </button>
+            <button
+              type="button"
+              onClick={() => setTool('select')}
+              className="rounded-full bg-white/15 p-0.5 hover:bg-white/25"
+              title="Sair (Esc)"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {pushPullFaceMode && !clientPresentationMode && (
           <div className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-slate-900/95 px-4 py-1.5 text-xs font-medium text-white shadow-lg">
             <span>
@@ -987,6 +1089,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       {/* Bottom-Center Floating Glassmorphic Control Dock (Spline / Shapr3D style) */}
       {!cinemaMode && !clientPresentationMode && (
         <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 flex-col items-center gap-2">
+          {/* Minecraft-Style Builder Hotbar (Slots 1-9 when Place Mode is active) */}
+          {placeMode && (
+            <div className="flex items-center gap-1 rounded-2xl border border-slate-200/90 bg-white/95 p-1.5 shadow-xl backdrop-blur-md">
+              {BUILDER_HOTBAR_BLOCKS.map((blk) => (
+                <button
+                  key={blk.id}
+                  type="button"
+                  onClick={() => setActiveBuilderSlot(blk.slot)}
+                  title={`${blk.slot}: ${blk.label}`}
+                  className={`flex flex-col items-center gap-0.5 rounded-xl px-2 py-1 transition-all ${
+                    activeBuilderSlot === blk.slot
+                      ? 'bg-[#0F3D3E] text-white shadow-sm'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-1">
+                    <span className="font-mono text-[9px] font-bold opacity-75">{blk.slot}</span>
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs border border-black/15"
+                      style={{ backgroundColor: blk.swatchHex }}
+                    />
+                  </div>
+                  <span className="whitespace-nowrap text-[9px] font-semibold">
+                    {blk.shortLabel}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           {/* Contextual Popover Slider (only shown when user opens Sun, Cut, or Explode) */}
           {activePopover && (
             <div className="flex items-center gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-2.5 shadow-xl backdrop-blur-md">
@@ -1391,11 +1522,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           showGrid={showGrid && !clientPresentationMode}
         />
 
-        {(measureMode || drawMode) && (
+        {(measureMode || drawMode || placeMode) && (
           <mesh
             rotation={[-Math.PI / 2, 0, 0]}
             position={[0, 0.003, 0]}
             onPointerMove={(e) => {
+              if (placeMode) {
+                handlePlaceHover([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM], [0, 1, 0]);
+                return;
+              }
               if (!drawMode) return;
               const snapped = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
               setDrawHoverPtMm(snapped.pointMm);
@@ -1403,7 +1538,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (measureMode) {
+              if (placeMode) {
+                if (!e.altKey) {
+                  handlePlaceClick([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM], [0, 1, 0]);
+                }
+              } else if (measureMode) {
                 addMeasurePoint([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM]);
               } else if (polygonMode) {
                 const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
@@ -1441,6 +1580,28 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           >
             <planeGeometry args={[30, 30]} />
             <meshBasicMaterial transparent opacity={0} />
+          </mesh>
+        )}
+
+        {/* Live Minecraft-Style 3D Face-Snap Ghost Preview */}
+        {placeMode && placeGhostPosMm && placeGhostGeometry && (
+          <mesh
+            position={[
+              placeGhostPosMm[0] * MM_TO_M,
+              placeGhostPosMm[1] * MM_TO_M,
+              placeGhostPosMm[2] * MM_TO_M,
+            ]}
+            rotation={[0, builderRotationYRad, 0]}
+            raycast={() => null}
+          >
+            <primitive object={placeGhostGeometry} attach="geometry" />
+            <meshStandardMaterial
+              color={activeBuilderPreset.swatchHex}
+              transparent
+              opacity={0.48}
+              depthWrite={false}
+            />
+            <Edges color="#0F3D3E" />
           </mesh>
         )}
 
@@ -1751,6 +1912,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 paintMode={paintMode}
                 eyedropperMode={eyedropperMode}
                 pushPullFaceMode={pushPullFaceMode}
+                placeMode={placeMode}
                 lastPushPullDeltaMm={lastPushPullDeltaMm}
                 readOnly={clientPresentationMode}
                 clippingPlanes={clippingPlanes}
@@ -1759,6 +1921,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 onPaint={(id) => paintElement(id)}
                 onSampleColor={(id) => sampleColorFromElement(id)}
                 onMeasureClick={addMeasurePoint}
+                onPlaceHover={handlePlaceHover}
+                onPlaceClick={handlePlaceClick}
                 onDraggingChange={setIsDraggingGizmo}
                 onPushPullFace={pushPullElementFace}
                 onCommitTransform={transformElement}

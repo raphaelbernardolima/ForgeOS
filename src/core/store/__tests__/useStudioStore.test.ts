@@ -388,4 +388,32 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().clearConstructionGuides();
     expect(useStudioStore.getState().constructionGuides.length).toBe(0);
   });
+
+  it('supports Minecraft-style Builder Hotbar (1-9), Face Placement, Alt+Click Removal & Undo ghost-selection pruning', () => {
+    useStudioStore.getState().setActiveBuilderSlot(4);
+    expect(useStudioStore.getState().activeTool).toBe('place');
+    expect(useStudioStore.getState().activeBuilderSlot).toBe(4);
+
+    useStudioStore.getState().rotateBuilderGhost90();
+    expect(useStudioStore.getState().builderRotationYRad).toBeCloseTo(Math.PI / 2, 5);
+
+    const before = useStudioStore.getState().customElements.length;
+    useStudioStore.getState().placeBuilderBlockAt([1000, 500, 1000]);
+    expect(useStudioStore.getState().customElements.length).toBe(before + 1);
+    const placed = useStudioStore.getState().customElements[before];
+    expect(placed.material).toBe('oak-wood');
+
+    // Select placed block, then Undo -> ghost selectedId must be pruned automatically!
+    useStudioStore.getState().setSelectedId(placed.id);
+    expect(useStudioStore.getState().selectedId).toBe(placed.id);
+    useStudioStore.getState().undo();
+    expect(useStudioStore.getState().selectedId).toBeNull();
+    expect(useStudioStore.getState().selectedIds).toEqual([]);
+
+    // Redo restores it, then Alt+Click removeElementById deletes cleanly with Undo support
+    useStudioStore.getState().redo();
+    expect(useStudioStore.getState().customElements.some((e) => e.id === placed.id)).toBe(true);
+    useStudioStore.getState().removeElementById(placed.id);
+    expect(useStudioStore.getState().customElements.some((e) => e.id === placed.id)).toBe(false);
+  });
 });

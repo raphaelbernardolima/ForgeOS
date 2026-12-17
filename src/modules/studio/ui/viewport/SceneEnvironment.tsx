@@ -43,153 +43,141 @@ export const SceneEnvironment: React.FC<SceneEnvironmentProps> = ({
   sunStudyEnabled,
   sunPosition,
   showGrid,
-}) => (
-  <>
-    {/* Procedural Photorealistic ArchViz IBL (Zero external CDN dependency) */}
-    <Environment resolution={256} frames={1}>
-      <Lightformer
-        form="rect"
-        intensity={2.2}
-        color="#FFFFFF"
-        position={[0, 10, 0]}
-        rotation={[Math.PI / 2, 0, 0]}
-        scale={[20, 20, 1]}
-      />
-      <Lightformer
-        form="circle"
-        intensity={3.0}
-        color="#FFF7ED"
-        position={[10, 7, 8]}
-        scale={6}
-      />
-      <Lightformer
-        form="rect"
-        intensity={1.1}
-        color="#DBEAFE"
-        position={[-10, 4, -8]}
-        rotation={[0, Math.PI / 4, 0]}
-        scale={[14, 8, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={0.5}
-        color="#E2E8F0"
-        position={[0, -5, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-        scale={[30, 30, 1]}
-      />
-    </Environment>
+}) => {
+  const isNight = lightingMood === 'night';
+  const isSunset = lightingMood === 'sunset';
+  const isClay = renderMode === 'clay';
 
-    {sunStudyEnabled && lightingMood !== 'night' ? (
-      <Sky distance={450000} sunPosition={sunPosition} inclination={0.49} azimuth={0.25} />
-    ) : (
-      <color
-        attach="background"
+  const effectiveSunPos: [number, number, number] = isSunset
+    ? [-14, 3.8, 8]
+    : sunStudyEnabled
+      ? sunPosition
+      : [12, 14, 9];
+
+  const fogColor = isNight ? '#0A1020' : isSunset ? '#F9DCC4' : isClay ? '#F1F5F9' : '#DCE7F3';
+
+  return (
+    <>
+      {/* Studio-Grade Procedural Architectural IBL (Sky dome + Solar key + Warm ground bounce) */}
+      <Environment resolution={256} frames={1}>
+        <Lightformer
+          form="ring"
+          intensity={isNight ? 0.35 : isSunset ? 1.6 : 1.8}
+          color={isSunset ? '#FED7AA' : '#E0F2FE'}
+          position={[0, 12, 0]}
+          rotation={[Math.PI / 2, 0, 0]}
+          scale={[24, 24, 1]}
+        />
+        <Lightformer
+          form="circle"
+          intensity={isNight ? 0.5 : isSunset ? 4.2 : 3.8}
+          color={isSunset ? '#FB923C' : '#FFF7ED'}
+          position={effectiveSunPos}
+          scale={5}
+        />
+        <Lightformer
+          form="rect"
+          intensity={isNight ? 0.25 : 0.9}
+          color="#BAE6FD"
+          position={[-12, 5, -10]}
+          rotation={[0, Math.PI / 4, 0]}
+          scale={[16, 8, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={isNight ? 0.15 : 0.45}
+          color="#D6CFC4"
+          position={[0, -5, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[32, 32, 1]}
+        />
+      </Environment>
+
+      {/* Physical Atmospheric Sky active by default in PBR Day & Sunset (zero washed-out gray void) */}
+      {!isNight && !isClay ? (
+        <Sky
+          distance={450000}
+          sunPosition={effectiveSunPos}
+          turbidity={isSunset ? 9.5 : 3.2}
+          rayleigh={isSunset ? 2.4 : 0.95}
+          mieCoefficient={0.004}
+          mieDirectionalG={0.82}
+        />
+      ) : (
+        <color attach="background" args={[isNight ? '#0A1020' : '#F1F5F9']} />
+      )}
+
+      <fog attach="fog" args={[fogColor, 26, 78]} />
+
+      {/* Low Ambient + Calibrated Hemisphere so Directional Sun casts crisp architectural shadows */}
+      <ambientLight
+        intensity={isNight ? 0.08 : isSunset ? 0.16 : 0.14}
+        color={isNight ? '#93C5FD' : isSunset ? '#FDBA74' : '#FFFFFF'}
+      />
+      <directionalLight
+        position={effectiveSunPos}
+        intensity={isNight ? 0.28 : isSunset ? 2.2 : 2.65}
+        color={isSunset ? '#FB923C' : isNight ? '#BFDBFE' : '#FFF5E4'}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-radius={3.5}
+        shadow-bias={-0.00018}
+        shadow-normalBias={0.028}
+        shadow-camera-left={-18}
+        shadow-camera-right={18}
+        shadow-camera-top={18}
+        shadow-camera-bottom={-18}
+        shadow-camera-far={55}
+      />
+      {/* Subtle cool sky fill from opposite side to reveal shadow-side geometry */}
+      <directionalLight
+        position={[-10, 6, -8]}
+        intensity={isNight ? 0.15 : 0.38}
+        color="#BFDBFE"
+      />
+      <hemisphereLight
         args={[
-          lightingMood === 'night'
-            ? '#0B1120'
-            : lightingMood === 'sunset'
-              ? '#FDE8D4'
-              : renderMode === 'clay'
-                ? '#F4F7FA'
-                : '#E9EEF4',
+          isNight ? '#1E293B' : isSunset ? '#FDE68A' : '#C7E2FF',
+          isNight ? '#0F172A' : '#B5A898',
+          isNight ? 0.28 : 0.44,
         ]}
       />
-    )}
 
-    <fog
-      attach="fog"
-      args={[
-        lightingMood === 'night'
-          ? '#0B1120'
-          : lightingMood === 'sunset'
-            ? '#FDE8D4'
-            : '#E8EEF5',
-        22,
-        62,
-      ]}
-    />
+      {/* Expansive Architectural Ground Plane receiving crisp shadows & blending smoothly into horizon fog */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.012, 0]} receiveShadow>
+        <planeGeometry args={[180, 180]} />
+        <meshStandardMaterial
+          color={isNight ? '#0D1526' : isSunset ? '#D5CCC0' : isClay ? '#E2E8F0' : '#D5DDD3'}
+          roughness={0.94}
+          metalness={0}
+        />
+      </mesh>
 
-    <ambientLight
-      intensity={
-        lightingMood === 'night'
-          ? 0.16
-          : lightingMood === 'sunset'
-            ? 0.45
-            : sunStudyEnabled
-              ? 0.55
-              : 0.78
-      }
-      color={
-        lightingMood === 'night' ? '#93C5FD' : lightingMood === 'sunset' ? '#FDBA74' : '#FFFFFF'
-      }
-    />
-    <directionalLight
-      position={
-        lightingMood === 'sunset'
-          ? [-12, 3.5, 6]
-          : sunStudyEnabled
-            ? sunPosition
-            : [6, 10, 6]
-      }
-      intensity={
-        lightingMood === 'night'
-          ? 0.25
-          : lightingMood === 'sunset'
-            ? 1.5
-            : sunStudyEnabled
-              ? 2.0
-              : 1.35
-      }
-      color={
-        lightingMood === 'sunset' ? '#FB923C' : lightingMood === 'night' ? '#BFDBFE' : '#FFF4E0'
-      }
-      castShadow
-      shadow-mapSize={[2048, 2048]}
-      shadow-radius={4}
-      shadow-bias={-0.0002}
-      shadow-normalBias={0.03}
-      shadow-camera-left={-16}
-      shadow-camera-right={16}
-      shadow-camera-top={16}
-      shadow-camera-bottom={-16}
-      shadow-camera-far={45}
-    />
-    <directionalLight position={[-6, 5, -5]} intensity={0.55} color="#DBEAFE" />
-    <hemisphereLight
-      args={[
-        lightingMood === 'night' ? '#1E293B' : '#DBEAFE',
-        lightingMood === 'night' ? '#0F172A' : '#E7E0D6',
-        lightingMood === 'night' ? 0.35 : 0.65,
-      ]}
-    />
+      {showGrid && (
+        <Grid
+          position={[0, 0.002, 0]}
+          args={[24, 24]}
+          cellSize={0.5}
+          cellThickness={0.55}
+          cellColor={isNight ? '#1E293B' : '#94A3B8'}
+          sectionSize={2.0}
+          sectionThickness={0.95}
+          sectionColor={isNight ? '#334155' : '#64748B'}
+          fadeDistance={24}
+          fadeStrength={1.6}
+        />
+      )}
 
-    {/* Ground Horizon Plane fusing seamlessly into atmospheric fog */}
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.055, 0]} receiveShadow>
-      <planeGeometry args={[140, 140]} />
-      <meshStandardMaterial
-        color={lightingMood === 'night' ? '#0F172A' : '#E6ECEF'}
-        roughness={0.96}
-        metalness={0}
+      {/* Deep Architectural Contact Shadows grounding every wall, column, and slab */}
+      <ContactShadows
+        position={[0, 0.003, 0]}
+        opacity={isNight ? 0.62 : 0.52}
+        scale={22}
+        blur={1.55}
+        far={7}
+        resolution={512}
+        color="#0F172A"
       />
-    </mesh>
-
-    {showGrid && (
-      <Grid
-        position={[0, 0.001, 0]}
-        args={[20, 20]}
-        cellSize={0.25}
-        cellThickness={0.5}
-        cellColor="#CBD5E1"
-        sectionSize={1}
-        sectionThickness={1}
-        sectionColor="#94A3B8"
-        fadeDistance={18}
-        fadeStrength={1.2}
-        infiniteGrid
-      />
-    )}
-
-    <ContactShadows position={[0, 0.002, 0]} opacity={0.44} scale={18} blur={1.7} far={6} />
-  </>
-);
+    </>
+  );
+};

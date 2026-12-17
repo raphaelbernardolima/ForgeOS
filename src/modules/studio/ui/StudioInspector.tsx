@@ -116,6 +116,7 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     activeTool,
     pendingCatalogPresetId,
     displayUnit,
+    proEngineeringMode,
     activePaintColorHex,
     activePaintFinish,
     selectedId,
@@ -203,14 +204,24 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
     <aside className="flex h-full w-full flex-col border-l border-slate-200/90 bg-white lg:w-[348px] lg:shrink-0">
       {/* Segmented Control Tabs + Collapse Toggle (Apple / Linear style) */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-100 px-3 py-2.5">
-        <div className="grid flex-1 grid-cols-4 rounded-xl bg-slate-100/90 p-1">
+        <div
+          className={`grid flex-1 rounded-xl bg-slate-100/90 p-1 ${
+            proEngineeringMode ? 'grid-cols-4' : 'grid-cols-3'
+          }`}
+        >
           {(
-            [
-              { id: 'design', label: 'Design' },
-              { id: 'build', label: 'Construir' },
-              { id: 'parts', label: `Peças` },
-              { id: 'engineering', label: 'Eng.' },
-            ] as const
+            proEngineeringMode
+              ? ([
+                  { id: 'design', label: 'Design' },
+                  { id: 'build', label: 'Construir' },
+                  { id: 'parts', label: 'Peças' },
+                  { id: 'engineering', label: 'Eng.' },
+                ] as const)
+              : ([
+                  { id: 'design', label: 'Design' },
+                  { id: 'build', label: 'Catálogo' },
+                  { id: 'parts', label: 'Peças' },
+                ] as const)
           ).map((item) => (
             <button
               key={item.id}
@@ -478,19 +489,16 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               </div>
             )}
 
-            {/* Accordion 1: Geometria & Bevel (Open by default) */}
-            <InspectorAccordion title="Geometria & Bevel" badge={displayUnit} defaultOpen>
-
-            {/* Direct Numeric Size (L / H / P in active displayUnit) */}
-            <div>
-              <p className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            {/* Direct Numeric Size (L / H / P in active displayUnit) — Always visible & clean */}
+            <div className="rounded-xl border border-slate-200/80 bg-white p-2.5">
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 Tamanho ({displayUnit})
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {(['L', 'H', 'P'] as const).map((label, axis) => (
                   <label
                     key={label}
-                    className="flex items-center rounded-lg border border-slate-200 bg-white px-2 py-1 focus-within:border-[#0F3D3E]"
+                    className="flex items-center rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1.5 focus-within:border-[#0F3D3E] focus-within:bg-white"
                   >
                     <span className="mr-1 font-mono text-[10px] font-bold text-slate-400">
                       {label}
@@ -511,6 +519,9 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 ))}
               </div>
             </div>
+
+            {/* Accordion 1: Posição, Giro & Chanfro (Collapsed by default for clean UX) */}
+            <InspectorAccordion title="Posição, Giro & Chanfro" badge={displayUnit} defaultOpen={false}>
 
             {/* Direct Numeric Position (X / Y / Z in active displayUnit) + Align to Floor */}
             <div>
@@ -631,10 +642,11 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
             </div>
             </InspectorAccordion>
 
-            {/* Accordion 2: Aparência, Cor & Textura (Collapsed by default) */}
+            {/* Accordion 2: Aparência, Cor & Material (Open by default — visual & friendly) */}
             <InspectorAccordion
-              title="Aparência & Textura"
+              title="Cor & Material"
               badge={selectedElement.customTextureUrl ? 'Foto' : CAD_MATERIALS[selectedElement.material].shortLabel}
+              defaultOpen
             >
               <SmartColorPicker
                 colorHex={
@@ -649,19 +661,21 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                 }
               />
 
-              <select
-                value={selectedElement.profileType ?? 'metalon-square'}
-                onChange={(e) =>
-                  setElementProfile(selectedElement.id, e.target.value as MetalProfileType)
-                }
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#0F3D3E]"
-              >
-                {METAL_PROFILE_LIST.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    Perfil: {p.label}
-                  </option>
-                ))}
-              </select>
+              {proEngineeringMode && (
+                <select
+                  value={selectedElement.profileType ?? 'metalon-square'}
+                  onChange={(e) =>
+                    setElementProfile(selectedElement.id, e.target.value as MetalProfileType)
+                  }
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-[#0F3D3E]"
+                >
+                  {METAL_PROFILE_LIST.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      Perfil: {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <div className="grid grid-cols-2 gap-1.5">
                 {CAD_MATERIAL_LIST.filter((m) => m.category === matCategory).map((m) => (
@@ -1855,24 +1869,26 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
         )}
       </div>
 
-      {/* Ultra-Clean Sticky Footer (Figma ForgeFlow) */}
-      <div className="border-t border-slate-200/90 bg-white px-5 py-4">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-medium text-slate-500">Estimativa Total</p>
-            <p className="font-mono text-xl font-extrabold tracking-tight text-slate-900">
-              {formatCurrencyBRL(summary.totalEstimateBRL)}
-            </p>
+      {/* Sticky Estimate Footer — only visible in Pro Engineering Mode (keeps Creative Studio clean!) */}
+      {proEngineeringMode && (
+        <div className="border-t border-slate-200/90 bg-white px-5 py-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Estimativa Total</p>
+              <p className="font-mono text-xl font-extrabold tracking-tight text-slate-900">
+                {formatCurrencyBRL(summary.totalEstimateBRL)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenForgeQuote}
+              className="rounded-xl bg-[#0F3D3E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#0B2F30] active:scale-[0.98]"
+            >
+              Gerar Orçamento
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onOpenForgeQuote}
-            className="rounded-xl bg-[#0F3D3E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#0B2F30] active:scale-[0.98]"
-          >
-            Gerar Orçamento
-          </button>
         </div>
-      </div>
+      )}
     </aside>
   );
 };

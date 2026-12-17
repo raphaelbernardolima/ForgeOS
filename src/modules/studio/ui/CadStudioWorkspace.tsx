@@ -32,6 +32,7 @@ import {
   Save,
   ScanLine,
   Search,
+  SlidersHorizontal,
   Spline,
   Square,
   Sun,
@@ -196,6 +197,8 @@ export const CadStudioWorkspace: React.FC = () => {
     exportForgeJson,
     importForgeJson,
     setSurfaceMode,
+    proEngineeringMode,
+    toggleProEngineeringMode,
   } = useStudioStore();
 
   const currentTemplateName =
@@ -857,13 +860,29 @@ export const CadStudioWorkspace: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setSurfaceMode('erp')}
-              title="Abrir Modo Oficina (ERP Opcional)"
-              className="hidden items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all hover:border-slate-300 hover:bg-white hover:text-slate-900 lg:flex"
+              onClick={toggleProEngineeringMode}
+              title="Alternar Modo Estúdio Limpo ↔ Modo Engenharia / Orçamento (Pro)"
+              className={`hidden items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all lg:flex ${
+                proEngineeringMode
+                  ? 'border-[#0F3D3E] bg-[#0F3D3E] text-white'
+                  : 'border-slate-200/80 bg-slate-50/70 text-slate-600 hover:border-slate-300 hover:bg-white hover:text-slate-900'
+              }`}
             >
-              <Briefcase className="h-3.5 w-3.5" />
-              <span>Oficina</span>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{proEngineeringMode ? 'Pro Ativo' : 'Modo Pro'}</span>
             </button>
+
+            {proEngineeringMode && (
+              <button
+                type="button"
+                onClick={() => setSurfaceMode('erp')}
+                title="Abrir Modo Oficina (ERP Opcional)"
+                className="hidden items-center gap-1.5 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-1.5 text-xs font-semibold text-slate-600 transition-all hover:border-slate-300 hover:bg-white hover:text-slate-900 lg:flex"
+              >
+                <Briefcase className="h-3.5 w-3.5" />
+                <span>Oficina</span>
+              </button>
+            )}
           </div>
         </header>
       )}

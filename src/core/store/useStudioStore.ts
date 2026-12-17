@@ -124,6 +124,7 @@ export interface StudioState {
   magneticSnapEnabled: boolean;
   projectTitle: string;
   displayUnit: DisplayUnit;
+  proEngineeringMode: boolean;
   showDimensions: boolean;
   showGrid: boolean;
   showScaleFigure: boolean;
@@ -193,6 +194,7 @@ export interface StudioState {
   setProjectTitle: (title: string) => void;
   setDisplayUnit: (unit: DisplayUnit) => void;
   toggleDimensions: () => void;
+  toggleProEngineeringMode: () => void;
   toggleGrid: () => void;
   toggleScaleFigure: () => void;
   toggleCenterOfGravity: () => void;
@@ -469,7 +471,8 @@ export const useStudioStore = create<StudioState>((set, get) => {
       SHOWROOM_TEMPLATES.find((t) => t.id === initial.config.template)?.name ??
       initial.config.modelCode,
     displayUnit: initialDisplayUnit,
-    showDimensions: true,
+    proEngineeringMode: false,
+    showDimensions: false,
     showGrid: true,
     showScaleFigure: true,
     showCenterOfGravity: false,
@@ -797,6 +800,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set({ displayUnit });
     },
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
+    toggleProEngineeringMode: () => set((s) => ({ proEngineeringMode: !s.proEngineeringMode })),
     toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
     toggleScaleFigure: () => set((s) => ({ showScaleFigure: !s.showScaleFigure })),
     toggleCenterOfGravity: () => set((s) => ({ showCenterOfGravity: !s.showCenterOfGravity })),

@@ -2,6 +2,18 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-17
+
+### Changed
+- **Motor Visual ArchViz 3D (Iluminação, Céu & Sombras Reais)**: céu atmosférico `<Sky>` ligado por padrão em Dia/Pôr do Sol, contraste direcional calibrado (`ambientLight` reduzido de `0.78` → `0.14` e sol principal elevado para `2.65`) revelando sombras reais sob marquises e brises, `ContactShadows` aprofundado e horizonte suave integrado ao piso.
+- **Materiais Físicos PBR & Mansão Contemporânea Detalhada**: vidro arquitetônico fumê/transparente real (`ior: 1.52`, `depthWrite: false`, reflexo físico do céu), piscina com fundo rebaixado + borda travertino + água turquesa translúcida, esquadrias metálicas nas fachadas de vidro, corrimão na varanda, puxador em latão, jardim gramado e árvore minimalista.
+- **Faxina Radical nos Painéis (Modo Estúdio Limpo vs. Modo Pro)**:
+  - Por padrão, o app abre em **Modo Estúdio Limpo** (3 abas: `Design`, `Catálogo`, `Cena`), escondendo orçamento `R$`, `Oficina`, `Eng.`, `Stress`, `X-Ray`, `Orto/Persp`, `FOV` e `Perfil Metálico`.
+  - No Inspetor, **Tamanho (L × H × P)** e **Cor & Material** ficam visíveis direto; **Posição, Giro & Chanfro** ficam recolhidos sob demanda.
+  - Um clique no botão **`Modo Pro`** no topo ativa todas as ferramentas avançadas de engenharia e orçamento.
+
+---
+
 ## [3.0.0] - 2026-12-17
 
 ### Added

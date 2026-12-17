@@ -177,6 +177,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     workplaneYmm,
     magneticSnapEnabled,
     displayUnit,
+    proEngineeringMode,
     setTool,
     setWorkplaneYmm,
     setWorkplaneFromSelectedTop,
@@ -1470,43 +1471,52 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   {cam.label}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={toggleCameraProjection}
-                title="Alternar Projeção Perspectiva ↔ Paralela (Ortogonal)"
-                className={`ml-0.5 rounded-xl px-2 py-1.5 font-mono text-[10px] font-bold transition-all ${
-                  cameraProjection === 'orthographic'
-                    ? 'bg-[#0F3D3E] text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                {cameraProjection === 'orthographic' ? 'Orto' : 'Persp'}
-              </button>
-              {cameraProjection === 'perspective' && (
-                <input
-                  type="range"
-                  min={22}
-                  max={80}
-                  step={2}
-                  value={cameraFov}
-                  onChange={(e) => setCameraFov(Number(e.target.value))}
-                  title={`Campo de Visão (FOV): ${cameraFov}°`}
-                  className="ml-1 hidden w-12 accent-[#0F3D3E] xl:block"
-                />
+              {proEngineeringMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={toggleCameraProjection}
+                    title="Alternar Projeção Perspectiva ↔ Paralela (Ortogonal)"
+                    className={`ml-0.5 rounded-xl px-2 py-1.5 font-mono text-[10px] font-bold transition-all ${
+                      cameraProjection === 'orthographic'
+                        ? 'bg-[#0F3D3E] text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cameraProjection === 'orthographic' ? 'Orto' : 'Persp'}
+                  </button>
+                  {cameraProjection === 'perspective' && (
+                    <input
+                      type="range"
+                      min={22}
+                      max={80}
+                      step={2}
+                      value={cameraFov}
+                      onChange={(e) => setCameraFov(Number(e.target.value))}
+                      title={`Campo de Visão (FOV): ${cameraFov}°`}
+                      className="ml-1 hidden w-12 accent-[#0F3D3E] xl:block"
+                    />
+                  )}
+                </>
               )}
             </div>
 
             <div className="mx-1 hidden h-5 w-px bg-slate-200 sm:block" />
 
-            {/* Render Modes */}
+            {/* Render Modes (Clean: Realista / Maquete; Pro adds Stress / X-Ray) */}
             <div className="flex items-center gap-0.5">
               {(
-                [
-                  { id: 'pbr', label: 'PBR' },
-                  { id: 'clay', label: 'Clay' },
-                  { id: 'stress', label: 'Stress' },
-                  { id: 'xray', label: 'X-Ray' },
-                ] as { id: RenderMode; label: string }[]
+                proEngineeringMode
+                  ? ([
+                      { id: 'pbr', label: 'Realista' },
+                      { id: 'clay', label: 'Maquete' },
+                      { id: 'stress', label: 'Stress' },
+                      { id: 'xray', label: 'X-Ray' },
+                    ] as { id: RenderMode; label: string }[])
+                  : ([
+                      { id: 'pbr', label: 'Realista' },
+                      { id: 'clay', label: 'Maquete' },
+                    ] as { id: RenderMode; label: string }[])
               ).map((m) => (
                 <button
                   key={m.id}
@@ -1569,85 +1579,89 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 <Footprints className="h-4 w-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (!sunStudyEnabled) toggleSunStudy();
-                  setActivePopover(activePopover === 'sun' ? null : 'sun');
-                }}
-                title="Estudo Solar (6h–18h)"
-                className={`rounded-xl p-1.5 transition-all ${
-                  sunStudyEnabled || activePopover === 'sun'
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Sun className="h-4 w-4" />
-              </button>
+              {proEngineeringMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!sunStudyEnabled) toggleSunStudy();
+                      setActivePopover(activePopover === 'sun' ? null : 'sun');
+                    }}
+                    title="Estudo Solar (6h–18h)"
+                    className={`rounded-xl p-1.5 transition-all ${
+                      sunStudyEnabled || activePopover === 'sun'
+                        ? 'bg-amber-100 text-amber-700'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Sun className="h-4 w-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (!sectionCutEnabled) toggleSectionCut();
-                  setActivePopover(activePopover === 'cut' ? null : 'cut');
-                }}
-                title="Corte Arquitetônico 3D"
-                className={`rounded-xl p-1.5 transition-all ${
-                  sectionCutEnabled || activePopover === 'cut'
-                    ? 'bg-[#E6F0F0] text-[#0F3D3E]'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Scissors className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!sectionCutEnabled) toggleSectionCut();
+                      setActivePopover(activePopover === 'cut' ? null : 'cut');
+                    }}
+                    title="Corte Arquitetônico 3D"
+                    className={`rounded-xl p-1.5 transition-all ${
+                      sectionCutEnabled || activePopover === 'cut'
+                        ? 'bg-[#E6F0F0] text-[#0F3D3E]'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Scissors className="h-4 w-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setActivePopover(activePopover === 'explode' ? null : 'explode')}
-                title="Vista Explodida (0–100%)"
-                className={`rounded-xl p-1.5 transition-all ${
-                  explodeFactor > 0 || activePopover === 'explode'
-                    ? 'bg-[#E6F0F0] text-[#0F3D3E]'
-                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
-                <Expand className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setActivePopover(activePopover === 'explode' ? null : 'explode')}
+                    title="Vista Explodida (0–100%)"
+                    className={`rounded-xl p-1.5 transition-all ${
+                      explodeFactor > 0 || activePopover === 'explode'
+                        ? 'bg-[#E6F0F0] text-[#0F3D3E]'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <Expand className="h-4 w-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={toggleCinemaMode}
-                title="Modo Cinema 360° (sem UI)"
-                className="rounded-xl p-1.5 text-slate-500 transition-all hover:bg-slate-100 hover:text-slate-900"
-              >
-                <Film className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={toggleCinemaMode}
+                    title="Modo Cinema 360° (sem UI)"
+                    className="rounded-xl p-1.5 text-slate-500 transition-all hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <Film className="h-4 w-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={toggleDimensions}
-                title="Mostrar/ocultar Cotas 3D"
-                className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
-                  showDimensions
-                    ? 'bg-slate-100 text-slate-900'
-                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
-                }`}
-              >
-                <Ruler className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={toggleDimensions}
+                    title="Mostrar/ocultar Cotas 3D"
+                    className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
+                      showDimensions
+                        ? 'bg-slate-100 text-slate-900'
+                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                    }`}
+                  >
+                    <Ruler className="h-4 w-4" />
+                  </button>
 
-              <button
-                type="button"
-                onClick={toggleScaleFigure}
-                title="Boneco de Referência Humana (1,75m — estilo SketchUp)"
-                className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
-                  showScaleFigure
-                    ? 'bg-slate-100 text-[#0F3D3E]'
-                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
-                }`}
-              >
-                <User className="h-4 w-4" />
-              </button>
+                  <button
+                    type="button"
+                    onClick={toggleScaleFigure}
+                    title="Boneco de Referência Humana (1,75m — estilo SketchUp)"
+                    className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
+                      showScaleFigure
+                        ? 'bg-slate-100 text-[#0F3D3E]'
+                        : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                    }`}
+                  >
+                    <User className="h-4 w-4" />
+                  </button>
+                </>
+              )}
 
               <button
                 type="button"

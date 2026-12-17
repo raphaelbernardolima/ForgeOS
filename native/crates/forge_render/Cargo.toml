@@ -10,4 +10,3 @@ forge_kernel = { path = "../forge_kernel" }
 glam.workspace = true
 bytemuck.workspace = true
 wgpu.workspace = true
-pollster.workspace = true

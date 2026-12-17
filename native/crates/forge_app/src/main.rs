@@ -92,8 +92,8 @@ impl CallbackTrait for ViewportRenderCallback {
 struct ForgeStudioApp {
     scene: CadScene,
     camera: OrbitalCamera,
-    gpu_device: Option<wgpu::Device>,
-    gpu_queue: Option<wgpu::Queue>,
+    gpu_device: Option<Arc<wgpu::Device>>,
+    gpu_queue: Option<Arc<wgpu::Queue>>,
     tool: ActiveTool,
     right_tab: RightTab,
     mood: LightingMood,
@@ -347,10 +347,12 @@ impl ForgeStudioApp {
                 }
             }
         } else if let Some(sel_id) = self.scene.selected {
-            if let Some(s) = self.scene.solids.get_mut(sel_id) {
+            if self.scene.solids.contains_key(sel_id) {
                 self.scene.push_undo();
-                s.size_mm.x = target_mm;
-                self.status_hint = format!("Largura ajustada para {:.2} m", meters);
+                if let Some(s) = self.scene.solids.get_mut(sel_id) {
+                    s.size_mm.x = target_mm;
+                    self.status_hint = format!("Largura ajustada para {:.2} m", meters);
+                }
             }
         }
         self.vcb_input.clear();

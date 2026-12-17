@@ -2205,7 +2205,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
 
       const history = pushHistory();
       const newRect: CadElement3D = {
-        id: `custom-rect-${Date.now()}`,
+        id: `custom-rect-${Date.now()}-${customElements.length + 1}`,
         name: `${labelPrefix} (${sizeMm[0]}×${sizeMm[1]}×${sizeMm[2]}mm)`,
         layer: 'custom',
         positionMm,

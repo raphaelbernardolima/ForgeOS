@@ -640,25 +640,26 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
         <meshPhysicalMaterial
           color={
             isWater
-              ? '#FFFFFF'
+              ? '#0EA5B7'
               : hasCustomColor
                 ? baseColor
                 : isSmokedGlass
-                  ? '#334155'
-                  : '#E0F2FE'
+                  ? '#475569'
+                  : '#D8F1FF'
           }
           map={isWater ? (pbrTextures?.map ?? null) : null}
           bumpMap={isWater ? (pbrTextures?.bumpMap ?? null) : null}
-          bumpScale={isWater ? 0.018 : 0}
-          roughness={isWater ? 0.05 : isSmokedGlass ? 0.06 : 0.03}
-          metalness={isWater ? 0.04 : 0.12}
-          reflectivity={0.95}
+          bumpScale={isWater ? 0.01 : 0}
+          roughness={isWater ? 0.04 : isSmokedGlass ? 0.05 : 0.025}
+          metalness={isWater ? 0.06 : 0.08}
+          ior={isWater ? 1.333 : 1.52}
+          reflectivity={1}
           clearcoat={1}
-          clearcoatRoughness={0.04}
+          clearcoatRoughness={0.025}
           transparent
-          opacity={isWater ? 0.84 : isSmokedGlass ? 0.36 : 0.24}
-          depthWrite={isWater}
-          envMapIntensity={isWater ? 1.5 : 2.3}
+          opacity={isWater ? 0.74 : isSmokedGlass ? 0.28 : 0.2}
+          depthWrite={false}
+          envMapIntensity={isWater ? 2.1 : 2.8}
           clippingPlanes={clippingPlanes}
           clipShadows
           side={THREE.DoubleSide}
@@ -666,11 +667,13 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
       ) : customFinish && renderMode === 'pbr' ? (
         <meshPhysicalMaterial
           color={baseColor}
+          bumpMap={pbrTextures?.bumpMap ?? null}
+          bumpScale={0.008}
           roughness={customFinish.roughness}
           metalness={customFinish.metalness}
           clearcoat={customFinish.clearcoat}
           clearcoatRoughness={0.12}
-          envMapIntensity={1.25}
+          envMapIntensity={1.3}
           clippingPlanes={clippingPlanes}
           clipShadows
           side={clippingPlanes.length > 0 ? THREE.DoubleSide : THREE.FrontSide}
@@ -687,17 +690,17 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
               ? (text3dTexture ?? userTexture ?? (!hasCustomColor ? (pbrTextures?.map ?? null) : null))
               : null
           }
-          bumpMap={!text3dTexture && !userTexture && !hasCustomColor ? (pbrTextures?.bumpMap ?? null) : null}
+          bumpMap={!text3dTexture && !userTexture ? (pbrTextures?.bumpMap ?? null) : null}
           bumpScale={
             element.material === 'terracotta-brick'
-              ? 0.025
+              ? 0.026
               : element.material === 'concrete' || element.material === 'oak-wood'
-                ? 0.014
-                : 0.006
+                ? 0.016
+                : 0.008
           }
-          metalness={isClay ? 0.05 : mat.metalness}
+          metalness={isClay ? 0.04 : mat.metalness}
           roughness={isClay ? 0.88 : mat.roughness}
-          envMapIntensity={renderMode === 'pbr' ? 1.25 : 0.5}
+          envMapIntensity={renderMode === 'pbr' ? 1.35 : 0.5}
           transparent={isXray || Boolean(mat.transparent)}
           opacity={isXray ? 0.35 : (mat.opacity ?? 1)}
           wireframe={isWireframe}

@@ -2218,20 +2218,36 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </group>
         )}
 
-        {showDimensions && !cinemaMode && config.template !== 'blank-canvas' && (
-          <group>
-            <Html position={[0, heightM + 0.3, 0]} center distanceFactor={8}>
-              <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm">
-                L {formatLength(config.widthMm, displayUnit)}
-              </div>
-            </Html>
-            <Html position={[widthM / 2 + 0.38, heightM / 2 + 0.05, 0]} center distanceFactor={8}>
-              <div className="whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm">
-                H {formatLength(config.heightMm, displayUnit)}
-              </div>
-            </Html>
-          </group>
-        )}
+        <group>
+          <Html position={[0, heightM + 0.3, 0]} center distanceFactor={8}>
+            <div
+              className={
+                showDimensions &&
+                !cinemaMode &&
+                !clientPresentationMode &&
+                config.template !== 'blank-canvas'
+                  ? 'whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm'
+                  : 'hidden'
+              }
+            >
+              L {formatLength(config.widthMm, displayUnit)}
+            </div>
+          </Html>
+          <Html position={[widthM / 2 + 0.38, heightM / 2 + 0.05, 0]} center distanceFactor={8}>
+            <div
+              className={
+                showDimensions &&
+                !cinemaMode &&
+                !clientPresentationMode &&
+                config.template !== 'blank-canvas'
+                  ? 'whitespace-nowrap rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-800 shadow-sm'
+                  : 'hidden'
+              }
+            >
+              H {formatLength(config.heightMm, displayUnit)}
+            </div>
+          </Html>
+        </group>
 
         {floorplanUnderlay && <FloorplanUnderlayMesh underlay={floorplanUnderlay} />}
 

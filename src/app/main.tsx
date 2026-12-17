@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import '@/styles/index.css';
 
-// Auto-refresh once when a newer PWA Service Worker activates so users never stay stuck on stale cached builds
+// Auto-refresh ONLY when upgrading from an older Service Worker (never reload on first-ever visit!)
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
   let hasReloadedForSw = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hasReloadedForSw) return;
+    if (!hadController || hasReloadedForSw) return;
     hasReloadedForSw = true;
     window.location.reload();
   });

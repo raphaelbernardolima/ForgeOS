@@ -18,6 +18,8 @@ import {
   Film,
   Footprints,
   Grid3x3,
+  Layers,
+  Magnet,
   Moon,
   Pause,
   Play,
@@ -151,7 +153,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [axisLock, setAxisLock] = useState<AxisLock>('none');
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [vcbInput, setVcbInput] = useState('');
-  const [activePopover, setActivePopover] = useState<'sun' | 'cut' | 'explode' | null>(null);
+  const [activePopover, setActivePopover] = useState<'sun' | 'cut' | 'explode' | 'level' | null>(null);
 
   const {
     config,
@@ -169,8 +171,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     selectedId,
     selectedIds,
     snapMm,
+    workplaneYmm,
+    magneticSnapEnabled,
     displayUnit,
     setTool,
+    setWorkplaneYmm,
+    setWorkplaneFromSelectedTop,
+    toggleMagneticSnap,
     setActiveBuilderSlot,
     rotateBuilderGhost90,
     placeBuilderBlockAt,
@@ -448,9 +455,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return () => window.clearInterval(timer);
   }, [isAutoTouring, savedScenes, goToCameraScene]);
 
-  const snapPt = (xMm: number, zMm: number) =>
+  const snapPt = (xMm: number, zMm: number, yMm = workplaneYmm) =>
     snapPoint3D(
-      [xMm, 40, zMm],
+      [xMm, yMm, zMm],
       allElements,
       snapMm,
       axisLock,
@@ -459,7 +466,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       showGuides ? constructionGuides : [],
     );
 
-  // SketchUp Arrow-Key Axis Inference Lock while drawing (ArrowRight = X Red, ArrowLeft = Z Blue)
+  // SketchUp Arrow-Key Axis Inference Lock while drawing (ArrowRight = X Red, ArrowUp = Y Green Vertical, ArrowLeft = Z Blue)
   useEffect(() => {
     if (!drawMode) {
       setAxisLock('none');
@@ -469,6 +476,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         setAxisLock((prev) => (prev === 'x' ? 'none' : 'x'));
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setAxisLock((prev) => (prev === 'y' ? 'none' : 'y'));
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         setAxisLock((prev) => (prev === 'z' ? 'none' : 'z'));
@@ -531,6 +541,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (circleMode && drawStartPointMm) {
       addDrawnCircle(drawStartPointMm, mm, 200);
       setDrawHoverPtMm(null);
+    } else if (drawMode && drawStartPointMm && axisLock === 'y') {
+      // Vertical steel post / column along Y axis (Green Axis Lock ↑)
+      addDrawnBeam(drawStartPointMm, [
+        drawStartPointMm[0],
+        drawStartPointMm[1] + mm,
+        drawStartPointMm[2],
+      ]);
+      setDrawHoverPtMm(null);
+      setAxisLock('none');
     } else if (drawMode && drawStartPointMm && drawHoverPtMm) {
       const dx = drawHoverPtMm[0] - drawStartPointMm[0];
       const dz = drawHoverPtMm[2] - drawStartPointMm[2];
@@ -1264,6 +1283,43 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 </>
               )}
 
+              {activePopover === 'level' && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Layers className="h-4 w-4 text-[#0F3D3E]" />
+                  <span className="text-xs font-semibold text-slate-700">Nível de Desenho</span>
+                  {(
+                    [
+                      { label: 'Térreo 0m', mm: 0 },
+                      { label: '2º Andar 2.8m', mm: 2800 },
+                      { label: 'Cobertura 5.6m', mm: 5600 },
+                    ] as const
+                  ).map((lv) => (
+                    <button
+                      key={lv.mm}
+                      type="button"
+                      onClick={() => setWorkplaneYmm(lv.mm)}
+                      className={`rounded-lg px-2 py-1 font-mono text-[10px] font-bold transition-colors ${
+                        workplaneYmm === lv.mm
+                          ? 'bg-[#0F3D3E] text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {lv.label}
+                    </button>
+                  ))}
+                  {selectedId && (
+                    <button
+                      type="button"
+                      onClick={() => setWorkplaneFromSelectedTop()}
+                      title="Colocar o plano de desenho exatamente no topo da peça selecionada"
+                      className="rounded-lg border border-[#0F3D3E]/30 bg-[#E6F0F0] px-2 py-1 font-mono text-[10px] font-bold text-[#0F3D3E] hover:bg-[#0F3D3E] hover:text-white"
+                    >
+                      Topo da Peça
+                    </button>
+                  )}
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setActivePopover(null)}
@@ -1480,6 +1536,39 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
               <button
                 type="button"
+                onClick={() => setActivePopover(activePopover === 'level' ? null : 'level')}
+                title={`Nível / Andar de Desenho: ${formatLength(workplaneYmm, displayUnit)}`}
+                className={`flex items-center gap-1 rounded-xl px-2 py-1.5 font-mono text-[10px] font-bold transition-all ${
+                  workplaneYmm > 0 || activePopover === 'level'
+                    ? 'bg-[#0F3D3E] text-white'
+                    : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">
+                  {workplaneYmm === 0 ? '0m' : formatLength(workplaneYmm, displayUnit)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleMagneticSnap}
+                title={
+                  magneticSnapEnabled
+                    ? 'Ímã Face-a-Face ATIVO ao mover (M) — clique para desativar'
+                    : 'Ímã Face-a-Face DESLIGADO — clique para ativar'
+                }
+                className={`rounded-xl p-1.5 transition-all ${
+                  magneticSnapEnabled
+                    ? 'bg-[#E6F0F0] text-[#0F3D3E]'
+                    : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                }`}
+              >
+                <Magnet className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
                 onClick={toggleGrid}
                 title="Mostrar/ocultar Grid"
                 className={`hidden rounded-xl p-1.5 transition-all md:inline-flex ${
@@ -1569,17 +1658,33 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           showGrid={showGrid && !clientPresentationMode}
         />
 
+        {/* Elevated Active Workplane Reference Grid (2º Andar / Cobertura / Topo da Peça) */}
+        {workplaneYmm > 0 && !cinemaMode && !clientPresentationMode && (
+          <mesh
+            rotation={[-Math.PI / 2, 0, 0]}
+            position={[0, workplaneYmm * MM_TO_M, 0]}
+            raycast={() => null}
+          >
+            <planeGeometry args={[14, 14]} />
+            <meshBasicMaterial color="#0F3D3E" transparent opacity={0.07} side={THREE.DoubleSide} />
+            <Edges color="#0F3D3E" />
+          </mesh>
+        )}
+
         {(measureMode || drawMode || placeMode) && (
           <mesh
             rotation={[-Math.PI / 2, 0, 0]}
-            position={[0, 0.003, 0]}
+            position={[0, workplaneYmm * MM_TO_M + 0.003, 0]}
             onPointerMove={(e) => {
               if (placeMode) {
-                handlePlaceHover([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM], [0, 1, 0]);
+                handlePlaceHover(
+                  [e.point.x * M_TO_MM, workplaneYmm, e.point.z * M_TO_MM],
+                  [0, 1, 0],
+                );
                 return;
               }
               if (!drawMode) return;
-              const snapped = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM);
+              const snapped = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm);
               setDrawHoverPtMm(snapped.pointMm);
               setHoverSnapKind(snapped.snapKind);
             }}
@@ -1587,15 +1692,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               e.stopPropagation();
               if (placeMode) {
                 if (!e.altKey) {
-                  handlePlaceClick([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM], [0, 1, 0]);
+                  handlePlaceClick(
+                    [e.point.x * M_TO_MM, workplaneYmm, e.point.z * M_TO_MM],
+                    [0, 1, 0],
+                  );
                 }
               } else if (measureMode) {
-                addMeasurePoint([e.point.x * M_TO_MM, 0, e.point.z * M_TO_MM]);
+                addMeasurePoint([e.point.x * M_TO_MM, workplaneYmm, e.point.z * M_TO_MM]);
               } else if (polygonMode) {
-                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm).pointMm;
                 addPolygonVertex([pt[0], pt[2]]);
               } else if (arcMode) {
-                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm).pointMm;
                 if (arcDraftPointsMm.length < 2) {
                   addArcDraftPoint(pt);
                 } else {
@@ -1603,10 +1711,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                   setDrawHoverPtMm(null);
                 }
               } else if (sweepMode) {
-                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
-                addSweepPoint([pt[0], 900, pt[2]]);
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm).pointMm;
+                addSweepPoint([pt[0], workplaneYmm + 900, pt[2]]);
               } else if (drawMode) {
-                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM).pointMm;
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm).pointMm;
                 if (!drawStartPointMm) {
                   setDrawStartPoint(pt);
                 } else {
@@ -1676,23 +1784,56 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </mesh>
           )}
 
-        {/* Axis Lock Inference Guide Line (Red = X, Blue = Z) */}
+        {/* Axis Lock Inference Guide Line (Red = X, Green = Y Vertical, Blue = Z) */}
         {drawMode && drawStartPointMm && axisLock !== 'none' && (
           <Line
             points={
               axisLock === 'x'
                 ? [
-                    [-12, 0.06, drawStartPointMm[2] * MM_TO_M],
-                    [12, 0.06, drawStartPointMm[2] * MM_TO_M],
+                    [-12, drawStartPointMm[1] * MM_TO_M + 0.06, drawStartPointMm[2] * MM_TO_M],
+                    [12, drawStartPointMm[1] * MM_TO_M + 0.06, drawStartPointMm[2] * MM_TO_M],
                   ]
-                : [
-                    [drawStartPointMm[0] * MM_TO_M, 0.06, -12],
-                    [drawStartPointMm[0] * MM_TO_M, 0.06, 12],
-                  ]
+                : axisLock === 'y'
+                  ? [
+                      [drawStartPointMm[0] * MM_TO_M, 0, drawStartPointMm[2] * MM_TO_M],
+                      [drawStartPointMm[0] * MM_TO_M, 10, drawStartPointMm[2] * MM_TO_M],
+                    ]
+                  : [
+                      [drawStartPointMm[0] * MM_TO_M, drawStartPointMm[1] * MM_TO_M + 0.06, -12],
+                      [drawStartPointMm[0] * MM_TO_M, drawStartPointMm[1] * MM_TO_M + 0.06, 12],
+                    ]
             }
-            color={axisLock === 'x' ? '#DC2626' : '#2563EB'}
-            lineWidth={2}
+            color={axisLock === 'x' ? '#DC2626' : axisLock === 'y' ? '#16A34A' : '#2563EB'}
+            lineWidth={2.4}
           />
+        )}
+
+        {/* Vertical Drawing Plane when ArrowUp (Y Green Axis) is locked! */}
+        {drawMode && drawStartPointMm && axisLock === 'y' && (
+          <mesh
+            position={[drawStartPointMm[0] * MM_TO_M, 3, drawStartPointMm[2] * MM_TO_M]}
+            onPointerMove={(e) => {
+              const clampedY = Math.max(
+                drawStartPointMm[1] + 50,
+                Math.round((e.point.y * M_TO_MM) / Math.max(10, snapMm)) * Math.max(10, snapMm),
+              );
+              setDrawHoverPtMm([drawStartPointMm[0], clampedY, drawStartPointMm[2]]);
+              setHoverSnapKind('axis');
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              const clampedY = Math.max(
+                drawStartPointMm[1] + 50,
+                Math.round((e.point.y * M_TO_MM) / Math.max(10, snapMm)) * Math.max(10, snapMm),
+              );
+              addDrawnBeam(drawStartPointMm, [drawStartPointMm[0], clampedY, drawStartPointMm[2]]);
+              setDrawHoverPtMm(null);
+              setAxisLock('none');
+            }}
+          >
+            <planeGeometry args={[8, 12]} />
+            <meshBasicMaterial transparent opacity={0} side={THREE.DoubleSide} />
+          </mesh>
         )}
 
         {/* Live Arc / Curved Wall 3-Click Preview */}
@@ -1980,7 +2121,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 onPlaceClick={handlePlaceClick}
                 onDraggingChange={setIsDraggingGizmo}
                 onPushPullFace={pushPullElementFace}
-                onCommitTransform={transformElement}
+                onCommitTransform={(id, patch) => transformElement(id, patch, true)}
                 onAltClone={duplicateElementAt}
               />
             );

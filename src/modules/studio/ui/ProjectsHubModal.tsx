@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FolderKanban, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Download, FolderKanban, Plus, Trash2, X } from 'lucide-react';
 import {
   projectsRepository,
   type SavedForgeProject,
@@ -22,7 +22,8 @@ export const ProjectsHubModal: React.FC<ProjectsHubModalProps> = ({
   const [projects, setProjects] = useState<SavedForgeProject[]>([]);
   const [projectName, setProjectName] = useState('');
 
-  const { config, customElements, loadProjectSnapshot } = useStudioStore();
+  const { config, projectTitle, customElements, loadProjectSnapshot, setProjectTitle } =
+    useStudioStore();
 
   const refreshList = async () => {
     const items = await projectsRepository.list();
@@ -32,9 +33,9 @@ export const ProjectsHubModal: React.FC<ProjectsHubModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       void refreshList();
-      setProjectName(`${config.modelCode} — ${new Date().toLocaleDateString('pt-BR')}`);
+      setProjectName(projectTitle || `${config.modelCode} — ${new Date().toLocaleDateString('pt-BR')}`);
     }
-  }, [isOpen, config.modelCode]);
+  }, [isOpen, projectTitle, config.modelCode]);
 
   if (!isOpen) return null;
 
@@ -62,6 +63,40 @@ export const ProjectsHubModal: React.FC<ProjectsHubModalProps> = ({
     await projectsRepository.remove(id);
     await refreshList();
     onNotify('Projeto removido');
+  };
+
+  const handleDuplicate = async (proj: SavedForgeProject) => {
+    const copy: SavedForgeProject = {
+      ...proj,
+      id: `proj-${Date.now()}`,
+      name: `${proj.name} (Cópia)`,
+      updatedAt: new Date().toISOString(),
+    };
+    await projectsRepository.save(copy);
+    await refreshList();
+    onNotify(`Cópia "${copy.name}" criada!`);
+  };
+
+  const handleDownloadForge = (proj: SavedForgeProject) => {
+    const json = JSON.stringify(
+      {
+        format: 'forgeos-cad',
+        version: '2.10.0',
+        exportedAt: new Date().toISOString(),
+        config: proj.config,
+        customElements: proj.customElements,
+      },
+      null,
+      2,
+    );
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${proj.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.forge`;
+    a.click();
+    URL.revokeObjectURL(url);
+    onNotify(`Arquivo .forge baixado!`);
   };
 
   return (
@@ -153,12 +188,29 @@ export const ProjectsHubModal: React.FC<ProjectsHubModalProps> = ({
                         type="button"
                         onClick={() => {
                           loadProjectSnapshot(proj.config, proj.customElements);
+                          setProjectTitle(proj.name);
                           onNotify(`Projeto "${proj.name}" carregado!`);
                           onClose();
                         }}
                         className="flex-1 bg-[#0F3D3E] py-1.5 text-xs font-semibold text-white hover:bg-[#0B2F30]"
                       >
                         Abrir Projeto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDuplicate(proj)}
+                        title="Duplicar projeto (Versão A / Versão B)"
+                        className="border border-slate-200 p-1.5 text-slate-600 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadForge(proj)}
+                        title="Baixar arquivo .forge"
+                        className="border border-slate-200 p-1.5 text-slate-600 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                      >
+                        <Download className="h-3.5 w-3.5" />
                       </button>
                       <button
                         type="button"

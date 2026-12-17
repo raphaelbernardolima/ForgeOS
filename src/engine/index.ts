@@ -182,6 +182,10 @@ export {
   type BuilderBlockPreset,
 } from './cad3d/facePlacement';
 export { resolveLiveCutouts } from './cad3d/liveCutouts';
+export {
+  snapElementPositionToNeighbors,
+  type MagneticSnapResult,
+} from './cad3d/magneticAlign';
 
 export {
   computeFacePushPullPatch,

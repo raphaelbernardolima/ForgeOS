@@ -1,7 +1,7 @@
 {
   "name": "forgeos",
   "private": true,
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "ForgeOS — Universal 3D CAD Studio, Real-Time Structural Engineering & Fabrication Platform",
   "type": "module",
   "scripts": {

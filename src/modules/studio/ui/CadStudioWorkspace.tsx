@@ -29,6 +29,7 @@ import {
   Redo2,
   RotateCcw,
   RotateCw,
+  Save,
   ScanLine,
   Search,
   Spline,
@@ -151,6 +152,7 @@ export const CadStudioWorkspace: React.FC = () => {
     drawStartPointMm,
     activeProfileType,
     snapMm,
+    projectTitle,
     displayUnit,
     structuralLoads,
     lightingMood,
@@ -180,6 +182,7 @@ export const CadStudioWorkspace: React.FC = () => {
     offsetSelectedElement,
     addImportedModel,
     setSnapMm,
+    setProjectTitle,
     setTemplate,
     toggleCinemaMode,
     runCopilotPrompt,
@@ -608,22 +611,32 @@ export const CadStudioWorkspace: React.FC = () => {
 
             <span className="hidden h-5 w-px bg-slate-200 sm:block" />
 
+            <input
+              type="text"
+              value={projectTitle}
+              onChange={(e) => setProjectTitle(e.target.value)}
+              aria-label="Nome do projeto"
+              title="Clique para renomear seu projeto"
+              className="hidden w-36 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs font-bold text-slate-800 outline-none transition-colors hover:border-slate-200 focus:border-[#0F3D3E] focus:bg-white xl:block"
+            />
+
             <button
               type="button"
               onClick={() => setShowroomOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-slate-200/90 bg-slate-50/80 px-3 py-1.5 text-xs font-semibold text-slate-800 transition-all hover:border-slate-300 hover:bg-white hover:shadow-2xs"
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-slate-50/80 px-2.5 py-1.5 text-xs font-semibold text-slate-800 transition-all hover:border-slate-300 hover:bg-white hover:shadow-2xs"
             >
-              <span className="max-w-[160px] truncate">{currentTemplateName}</span>
+              <span className="max-w-[130px] truncate">{currentTemplateName}</span>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
             </button>
 
             <button
               type="button"
               onClick={() => setProjectsHubOpen(true)}
-              title="Meus Projetos (IndexedDB)"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-transparent text-slate-500 transition-all hover:border-slate-200 hover:bg-slate-50 hover:text-slate-900"
+              title="Salvar ou abrir Meus Projetos (IndexedDB)"
+              className="flex items-center gap-1.5 rounded-xl border border-[#0F3D3E]/25 bg-[#E6F0F0]/70 px-2.5 py-1.5 text-xs font-semibold text-[#0F3D3E] transition-all hover:bg-[#0F3D3E] hover:text-white"
             >
-              <FolderKanban className="h-4 w-4" />
+              <Save className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Salvar</span>
             </button>
           </div>
 
@@ -1448,7 +1461,18 @@ export const CadStudioWorkspace: React.FC = () => {
         onClose={() => setShowroomOpen(false)}
         activeTemplate={config.template}
         onSelectTemplate={(id) => {
+          if (
+            customElements.length > 0 &&
+            typeof window !== 'undefined' &&
+            !window.confirm(
+              `Você tem ${customElements.length} peça(s) editadas na cena atual. Deseja carregar o novo modelo mesmo assim? (Ctrl+Z ainda permite desfazer)`,
+            )
+          ) {
+            return;
+          }
           setTemplate(id);
+          const tpl = SHOWROOM_TEMPLATES.find((t) => t.id === id);
+          if (tpl) setProjectTitle(tpl.name);
           flashToast('Modelo carregado do Showroom');
         }}
       />

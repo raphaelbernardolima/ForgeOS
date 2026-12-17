@@ -95,7 +95,8 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
   const [tab, setTab] = useState<'design' | 'build' | 'parts' | 'engineering'>('design');
   const [matCategory, setMatCategory] = useState<MaterialCategory>('metals');
   const [catalogCategory, setCatalogCategory] = useState<CatalogItemCategory>('house');
-  const [arrayCount, setArrayCount] = useState(4);
+  const [arrayCount, setArrayCount] = useState(5);
+  const [arrayAxis, setArrayAxis] = useState<0 | 1 | 2>(0);
   const [arraySpacingMm, setArraySpacingMm] = useState(150);
   const [showText3dForm, setShowText3dForm] = useState(false);
   const [text3dDraft, setText3dDraft] = useState('FORGEOS');
@@ -746,15 +747,41 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
               )}
             </InspectorAccordion>
 
-            {/* Accordion 3: Repetição, Offset & Espelho */}
-            <InspectorAccordion title="Repetição & Modificadores">
+            {/* Accordion 3: Repetição, Ripado/Grade, Offset & Espelho */}
+            <InspectorAccordion title="Repetir em Série / Ripado">
+              <div className="mb-1.5 flex items-center justify-between gap-1">
+                <span className="text-[10px] font-semibold text-slate-500">Eixo</span>
+                <div className="grid flex-1 grid-cols-3 gap-1 rounded-lg bg-slate-100 p-0.5 font-mono text-[10px]">
+                  {(
+                    [
+                      { axis: 0, label: 'X Larg.' },
+                      { axis: 1, label: 'Y Alt.' },
+                      { axis: 2, label: 'Z Prof.' },
+                    ] as const
+                  ).map((ax) => (
+                    <button
+                      key={ax.axis}
+                      type="button"
+                      onClick={() => setArrayAxis(ax.axis)}
+                      className={`rounded-md py-1 font-bold transition-all ${
+                        arrayAxis === ax.axis
+                          ? 'bg-[#0F3D3E] text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {ax.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="flex items-center gap-1.5">
                 <input
                   type="number"
                   min={1}
-                  max={20}
+                  max={30}
                   value={arrayCount}
-                  onChange={(e) => setArrayCount(Math.max(1, Number(e.target.value) || 1))}
+                  onChange={(e) => setArrayCount(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                  title="Quantidade de cópias"
                   className="w-11 rounded-lg border border-slate-200 bg-white px-2 py-1 font-mono text-xs font-semibold"
                 />
                 <span className="text-xs text-slate-400">×</span>
@@ -768,15 +795,15 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                       Math.max(20, displayToMm(Number(e.target.value) || 0, displayUnit)),
                     )
                   }
-                  title={`Espaçamento do Array em ${displayUnit}`}
+                  title={`Espaçamento em ${displayUnit}`}
                   className="w-14 rounded-lg border border-slate-200 bg-white px-1.5 py-1 font-mono text-xs font-semibold"
                 />
                 <button
                   type="button"
-                  onClick={() => arraySelectedElement(arrayCount, 0, arraySpacingMm)}
+                  onClick={() => arraySelectedElement(arrayCount, arrayAxis, arraySpacingMm)}
                   className="flex-1 rounded-lg bg-[#0F3D3E] py-1.5 text-[11px] font-semibold text-white hover:bg-[#0B2F30]"
                 >
-                  Array
+                  Gerar ({arrayCount})
                 </button>
                 <button
                   type="button"
@@ -785,6 +812,32 @@ export const StudioInspector: React.FC<StudioInspectorProps> = ({
                   className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[10px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
                 >
                   Radial
+                </button>
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  onClick={() => arraySelectedElement(10, 0, 120)}
+                  title="Criar grade de portão com 10 barras a cada 120mm no eixo X"
+                  className="rounded-lg border border-slate-200 bg-slate-50 py-1 font-mono text-[9px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  Grade 10×
+                </button>
+                <button
+                  type="button"
+                  onClick={() => arraySelectedElement(8, 0, 180)}
+                  title="Criar painel ripado com 8 ripas a cada 180mm no eixo X"
+                  className="rounded-lg border border-slate-200 bg-slate-50 py-1 font-mono text-[9px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  Ripado 8×
+                </button>
+                <button
+                  type="button"
+                  onClick={() => arraySelectedElement(4, 1, 350)}
+                  title="Empilhar 4 prateleiras/degraus a cada 350mm no eixo Y"
+                  className="rounded-lg border border-slate-200 bg-slate-50 py-1 font-mono text-[9px] font-semibold text-slate-700 hover:border-[#0F3D3E] hover:text-[#0F3D3E]"
+                >
+                  Níveis Y 4×
                 </button>
               </div>
               <div className="grid grid-cols-3 gap-1.5">

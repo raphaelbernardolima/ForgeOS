@@ -365,7 +365,7 @@ impl CadGpuRenderer {
         }
     }
 
-    pub fn paint<'rp>(&'rp self, render_pass: &mut wgpu::RenderPass<'rp>) {
+    pub fn paint(&self, render_pass: &mut wgpu::RenderPass<'static>) {
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
         // 1. Infinite anti-aliased architectural grid

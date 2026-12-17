@@ -1,0 +1,10 @@
+[package]
+name = "forge_kernel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+forge_math = { path = "../forge_math" }
+glam.workspace = true
+slotmap.workspace = true

@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/forge_math",
+  "crates/forge_kernel",
+  "crates/forge_render",
+  "crates/forge_app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+glam = { version = "0.29", features = ["bytemuck"] }
+slotmap = "1.0"
+bytemuck = { version = "1.19", features = ["derive"] }
+eframe = { version = "0.30", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+egui = "0.30"
+egui-wgpu = "0.30"
+wgpu = "23.0"
+env_logger = "0.11"
+log = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

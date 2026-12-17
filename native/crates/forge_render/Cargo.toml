@@ -1,0 +1,12 @@
+[package]
+name = "forge_render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+forge_math = { path = "../forge_math" }
+forge_kernel = { path = "../forge_kernel" }
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true

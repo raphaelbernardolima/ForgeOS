@@ -5,6 +5,7 @@ coverage/
 playwright-report/
 test-results/
 showcase/
+native/target/
 .DS_Store
 *.log
 .env*

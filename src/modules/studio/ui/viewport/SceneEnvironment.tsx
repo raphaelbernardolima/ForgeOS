@@ -146,6 +146,7 @@ export const SceneEnvironment: React.FC<SceneEnvironmentProps> = ({
       }
       castShadow
       shadow-mapSize={[2048, 2048]}
+      shadow-radius={4}
       shadow-bias={-0.0002}
       shadow-normalBias={0.03}
       shadow-camera-left={-16}
@@ -189,6 +190,6 @@ export const SceneEnvironment: React.FC<SceneEnvironmentProps> = ({
       />
     )}
 
-    <ContactShadows position={[0, 0.002, 0]} opacity={0.32} scale={14} blur={2.4} far={5} />
+    <ContactShadows position={[0, 0.002, 0]} opacity={0.44} scale={18} blur={1.7} far={6} />
   </>
 );

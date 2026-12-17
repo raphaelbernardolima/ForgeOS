@@ -5,9 +5,10 @@
  */
 
 import type { CadElement3D, ConstructionGuide3D } from './parametricBuilder';
+import { getElement3DSnapTargets } from './pointToPointMove';
 
 export type AxisLock = 'none' | 'x' | 'y' | 'z';
-export type SnapKind = 'vertex' | 'midpoint' | 'axis' | 'grid';
+export type SnapKind = 'vertex' | 'midpoint' | 'face' | 'axis' | 'grid';
 
 export interface SnapResult3D {
   pointMm: [number, number, number];
@@ -129,6 +130,96 @@ export function snapPoint3D(
   z = gridMm > 0 ? Math.round(z / gridMm) * gridMm : Math.round(z);
   return {
     pointMm: [x, y, z],
+    snapKind: 'grid',
+  };
+}
+
+/**
+ * True 3D Space Inference Snap (used when hovering any 3D face/corner in Space).
+ * Locks onto 3D vertices (8 corners), 3D edge midpoints (12 edges), and guides within `magneticRadiusMm`,
+ * otherwise keeps the exact 3D surface hit point snapped cleanly on `gridMm` or `On Face`.
+ */
+export function snapPointFull3D(
+  rawPtMm: [number, number, number],
+  elements: CadElement3D[],
+  gridMm: number,
+  axisLock: AxisLock = 'none',
+  startPtMm: [number, number, number] | null = null,
+  magneticRadiusMm = 160,
+  guides: ConstructionGuide3D[] = [],
+  onSurface = false,
+): SnapResult3D {
+  if (startPtMm && axisLock !== 'none') {
+    return snapPoint3D(rawPtMm, elements, gridMm, axisLock, startPtMm, magneticRadiusMm, guides);
+  }
+
+  let bestDist = magneticRadiusMm;
+  let bestPt: [number, number, number] | null = null;
+  let bestKind: 'vertex' | 'midpoint' = 'vertex';
+  let bestElId: string | undefined;
+
+  for (const el of elements) {
+    if (!el.visible) continue;
+    for (const t of getElement3DSnapTargets(el)) {
+      const dist = Math.hypot(
+        rawPtMm[0] - t.pointMm[0],
+        rawPtMm[1] - t.pointMm[1],
+        rawPtMm[2] - t.pointMm[2],
+      );
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestPt = t.pointMm;
+        bestKind = t.kind;
+        bestElId = t.elementId;
+      }
+    }
+  }
+
+  for (const g of guides) {
+    const pts: { pt: [number, number, number]; kind: 'vertex' | 'midpoint' }[] = [
+      { pt: g.startMm, kind: 'vertex' },
+      { pt: g.endMm, kind: 'vertex' },
+      {
+        pt: [
+          Math.round((g.startMm[0] + g.endMm[0]) / 2),
+          Math.round((g.startMm[1] + g.endMm[1]) / 2),
+          Math.round((g.startMm[2] + g.endMm[2]) / 2),
+        ],
+        kind: 'midpoint',
+      },
+    ];
+    for (const { pt, kind } of pts) {
+      const dist = Math.hypot(rawPtMm[0] - pt[0], rawPtMm[1] - pt[1], rawPtMm[2] - pt[2]);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestPt = pt;
+        bestKind = kind;
+        bestElId = g.id;
+      }
+    }
+  }
+
+  if (bestPt) {
+    return {
+      pointMm: bestPt,
+      snapKind: bestKind,
+      snappedElementId: bestElId,
+    };
+  }
+
+  if (onSurface) {
+    return {
+      pointMm: [Math.round(rawPtMm[0]), Math.round(rawPtMm[1]), Math.round(rawPtMm[2])],
+      snapKind: 'face',
+    };
+  }
+
+  return {
+    pointMm: [
+      gridMm > 0 ? Math.round(rawPtMm[0] / gridMm) * gridMm : Math.round(rawPtMm[0]),
+      Math.round(rawPtMm[1]),
+      gridMm > 0 ? Math.round(rawPtMm[2] / gridMm) * gridMm : Math.round(rawPtMm[2]),
+    ],
     snapKind: 'grid',
   };
 }

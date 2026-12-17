@@ -138,10 +138,16 @@ export {
 
 export {
   snapPoint3D,
+  snapPointFull3D,
   type AxisLock,
   type SnapKind,
   type SnapResult3D,
 } from './cad3d/snapping';
+export {
+  computePointToPointPosition,
+  getElement3DSnapTargets,
+  type SnapTarget3D,
+} from './cad3d/pointToPointMove';
 
 export {
   DISPLAY_UNITS,

@@ -17,6 +17,7 @@ import {
   booleanUnion3D,
   buildParametricScene,
   computeFacePushPullPatch,
+  computePointToPointPosition,
   createCatalogElement,
   cutOpeningInWall,
   decodeSceneFromHash,
@@ -135,6 +136,7 @@ export interface StudioState {
   constructionGuides: ConstructionGuide3D[];
   showGuides: boolean;
   lastPushPullDeltaMm: number | null;
+  pointMoveDraft: { elementId: string; fromPtMm: [number, number, number] } | null;
   drawStartPointMm: [number, number, number] | null;
   polygonDraftPointsMm: [number, number][];
   arcDraftPointsMm: [number, number, number][];
@@ -273,7 +275,12 @@ export interface StudioState {
     cornerAMm: [number, number, number],
     cornerBMm: [number, number, number],
     heightMm?: number,
+    planeNormal?: [number, number, number],
   ) => void;
+  startPointMove: (elementId: string, fromPtMm: [number, number, number]) => void;
+  commitPointMove: (toPtMm: [number, number, number]) => void;
+  cancelPointMove: () => void;
+  updatePolygonVertex: (id: string, vertexIndex: number, nextXZ: [number, number]) => void;
   addDrawnCircle: (
     centerMm: [number, number, number],
     radiusMm: number,
@@ -473,6 +480,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
     constructionGuides: [],
     showGuides: true,
     lastPushPullDeltaMm: null,
+    pointMoveDraft: null,
     drawStartPointMm: null,
     polygonDraftPointsMm: [],
     arcDraftPointsMm: [],
@@ -499,6 +507,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       set((s) => ({
         activeTool,
         pendingCatalogPresetId: activeTool === 'place' ? s.pendingCatalogPresetId : null,
+        pointMoveDraft: activeTool === 'move' ? s.pointMoveDraft : null,
         measurePoints: activeTool === 'measure' ? s.measurePoints : [],
         drawStartPointMm:
           activeTool === 'draw' || activeTool === 'wall' || activeTool === 'rect'
@@ -2143,24 +2152,64 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
 
-    addDrawnRectangle: (cornerAMm, cornerBMm, heightMm = 200) => {
-      const w = Math.abs(cornerBMm[0] - cornerAMm[0]);
-      const d = Math.abs(cornerBMm[2] - cornerAMm[2]);
-      if (w < 60 || d < 60) return;
-
-      const history = pushHistory();
+    addDrawnRectangle: (cornerAMm, cornerBMm, heightMm = 200, planeNormal = [0, 1, 0]) => {
+      const ax = Math.abs(planeNormal[0]);
+      const ay = Math.abs(planeNormal[1]);
+      const az = Math.abs(planeNormal[2]);
       const { customElements, config, workplaneYmm } = get();
       const h = Math.max(30, Math.round(heightMm));
+
+      let sizeMm: [number, number, number];
+      let positionMm: [number, number, number];
+      let labelPrefix = 'Laje / Bloco';
+
+      if (ay >= ax && ay >= az) {
+        // Horizontal plane (Floor / Roof / Workplane)
+        const w = Math.abs(cornerBMm[0] - cornerAMm[0]);
+        const d = Math.abs(cornerBMm[2] - cornerAMm[2]);
+        if (w < 60 || d < 60) return;
+        const baseY = Math.max(workplaneYmm, Math.round((cornerAMm[1] + cornerBMm[1]) / 2));
+        sizeMm = [Math.round(w), h, Math.round(d)];
+        positionMm = [
+          Math.round((cornerAMm[0] + cornerBMm[0]) / 2),
+          Math.round(baseY + (planeNormal[1] >= 0 ? h / 2 : -h / 2)),
+          Math.round((cornerAMm[2] + cornerBMm[2]) / 2),
+        ];
+      } else if (ax >= ay && ax >= az) {
+        // Vertical ±X wall face -> extrudes outward along X!
+        const dy = Math.abs(cornerBMm[1] - cornerAMm[1]);
+        const dz = Math.abs(cornerBMm[2] - cornerAMm[2]);
+        if (dy < 60 || dz < 60) return;
+        const signX = planeNormal[0] >= 0 ? 1 : -1;
+        sizeMm = [h, Math.round(dy), Math.round(dz)];
+        positionMm = [
+          Math.round((cornerAMm[0] + cornerBMm[0]) / 2 + signX * (h / 2)),
+          Math.round((cornerAMm[1] + cornerBMm[1]) / 2),
+          Math.round((cornerAMm[2] + cornerBMm[2]) / 2),
+        ];
+        labelPrefix = 'Painel na Face X';
+      } else {
+        // Vertical ±Z wall face -> extrudes outward along Z!
+        const dx = Math.abs(cornerBMm[0] - cornerAMm[0]);
+        const dy = Math.abs(cornerBMm[1] - cornerAMm[1]);
+        if (dx < 60 || dy < 60) return;
+        const signZ = planeNormal[2] >= 0 ? 1 : -1;
+        sizeMm = [Math.round(dx), Math.round(dy), h];
+        positionMm = [
+          Math.round((cornerAMm[0] + cornerBMm[0]) / 2),
+          Math.round((cornerAMm[1] + cornerBMm[1]) / 2),
+          Math.round((cornerAMm[2] + cornerBMm[2]) / 2 + signZ * (h / 2)),
+        ];
+        labelPrefix = 'Painel na Face Z';
+      }
+
+      const history = pushHistory();
       const newRect: CadElement3D = {
         id: `custom-rect-${Date.now()}`,
-        name: `Laje / Bloco (${Math.round(w)}×${Math.round(d)}mm)`,
+        name: `${labelPrefix} (${sizeMm[0]}×${sizeMm[1]}×${sizeMm[2]}mm)`,
         layer: 'custom',
-        positionMm: [
-          Math.round((cornerAMm[0] + cornerBMm[0]) / 2),
-          Math.round(workplaneYmm + h / 2),
-          Math.round((cornerAMm[2] + cornerBMm[2]) / 2),
-        ],
-        sizeMm: [Math.round(w), h, Math.round(d)],
+        positionMm,
+        sizeMm,
         rotationRad: [0, 0, 0],
         material: config.material,
         shapeType: 'box',
@@ -2179,6 +2228,54 @@ export const useStudioStore = create<StudioState>((set, get) => {
         selectedId: newRect.id,
         selectedIds: [newRect.id],
         drawStartPointMm: null,
+      });
+    },
+
+    startPointMove: (elementId, fromPtMm) =>
+      set({
+        pointMoveDraft: { elementId, fromPtMm },
+        selectedId: elementId,
+        selectedIds: [elementId],
+      }),
+
+    cancelPointMove: () => set({ pointMoveDraft: null }),
+
+    commitPointMove: (toPtMm) => {
+      const { pointMoveDraft } = get();
+      if (!pointMoveDraft) return;
+      const pool = resolveEditablePool(pointMoveDraft.elementId);
+      const target = pool.customElements.find((e) => e.id === pointMoveDraft.elementId);
+      if (!target || target.locked) {
+        set({ pointMoveDraft: null });
+        return;
+      }
+      const nextPos = computePointToPointPosition(
+        target.positionMm,
+        pointMoveDraft.fromPtMm,
+        toPtMm,
+      );
+      set({ pointMoveDraft: null });
+      get().transformElement(target.id, { positionMm: nextPos }, false);
+    },
+
+    updatePolygonVertex: (id, vertexIndex, nextXZ) => {
+      const pool = resolveEditablePool(id);
+      const target = pool.customElements.find((e) => e.id === id);
+      if (!target || target.shapeType !== 'polygon' || !target.polygonPointsMm) return;
+      if (vertexIndex < 0 || vertexIndex >= target.polygonPointsMm.length) return;
+      const history = pushHistory();
+      const nextPts = target.polygonPointsMm.map((p, idx) =>
+        idx === vertexIndex ? [Math.round(nextXZ[0]), Math.round(nextXZ[1])] as [number, number] : p,
+      );
+      const nextCustom = pool.customElements.map((el) =>
+        el.id === id ? { ...el, polygonPointsMm: nextPts } : el,
+      );
+      persistSnapshot({ config: pool.config, customElements: nextCustom });
+      set({
+        ...history,
+        config: pool.config,
+        parametricElements: pool.parametricElements,
+        customElements: nextCustom,
       });
     },
 
@@ -2228,24 +2325,26 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const spec = METAL_PROFILES[activeProfileType];
       const idx = customElements.length + 1;
 
-      const isVertical = Math.abs(dy) > Math.max(Math.abs(dx), Math.abs(dz));
+      const horizLen = Math.hypot(dx, dz);
+      const isPureVertical = horizLen < 30 && Math.abs(dy) >= 40;
       const midX = (startMm[0] + endMm[0]) / 2;
-      const midY = isVertical
+      const midY = isPureVertical
         ? Math.max(lengthMm / 2, (startMm[1] + endMm[1]) / 2)
         : Math.max(workplaneYmm + spec.defaultSectionMm[1] / 2, (startMm[1] + endMm[1]) / 2);
       const midZ = (startMm[2] + endMm[2]) / 2;
 
-      const yaw = isVertical ? 0 : Math.atan2(-dz, dx);
+      const yaw = isPureVertical ? 0 : Math.atan2(-dz, dx);
+      const pitchZ = isPureVertical ? 0 : Math.atan2(dy, Math.max(1, horizLen));
 
       const newBeam: CadElement3D = {
         id: `custom-drawn-${Date.now()}-${idx}`,
-        name: `${isVertical ? 'Pilar ' : ''}${spec.shortLabel} (${Math.round(lengthMm)}mm)`,
+        name: `${isPureVertical ? 'Pilar ' : Math.abs(dy) > 40 ? 'Diagonal ' : ''}${spec.shortLabel} (${Math.round(lengthMm)}mm)`,
         layer: 'custom',
         positionMm: [Math.round(midX), Math.round(midY), Math.round(midZ)],
-        sizeMm: isVertical
+        sizeMm: isPureVertical
           ? [spec.defaultSectionMm[0], Math.round(lengthMm), spec.defaultSectionMm[1]]
           : [Math.round(lengthMm), spec.defaultSectionMm[0], spec.defaultSectionMm[1]],
-        rotationRad: [0, yaw, 0],
+        rotationRad: [0, yaw, pitchZ],
         material: config.material,
         profileType: activeProfileType,
         hollowProfile: activeProfileType !== 'solid-box',

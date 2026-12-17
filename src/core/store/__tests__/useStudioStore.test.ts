@@ -479,4 +479,43 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     expect(useStudioStore.getState().magneticSnapEnabled).toBe(false);
     useStudioStore.getState().toggleMagneticSnap();
   });
+
+  it('supports True SketchUp Core v3.0: 3D Diagonal Beams, Vertical Wall Rectangles, Point-to-Point Move & Polygon Vertex Editing', () => {
+    useStudioStore.getState().clearAllElements();
+    useStudioStore.getState().setWorkplaneYmm(0);
+
+    // 1. 3D Diagonal Beam (pitch + yaw)
+    useStudioStore.getState().addDrawnBeam([0, 0, 0], [3000, 4000, 0]);
+    const diag = useStudioStore.getState().customElements[0];
+    expect(diag.sizeMm[0]).toBe(5000);
+    expect(diag.positionMm).toEqual([1500, 2000, 0]);
+    expect(diag.rotationRad[2]).toBeCloseTo(Math.atan2(4000, 3000), 4);
+
+    // 2. Vertical Rectangle drawn on a ±Z wall face (planeNormal [0, 0, 1])
+    useStudioStore.getState().addDrawnRectangle([0, 500, 600], [1200, 2000, 600], 180, [0, 0, 1]);
+    const vertRect = useStudioStore.getState().customElements[1];
+    expect(vertRect.sizeMm).toEqual([1200, 1500, 180]);
+    expect(vertRect.positionMm[1]).toBe(1250);
+
+    // 3. Point-to-Point Move (Corner A -> Corner B)
+    useStudioStore.getState().addDrawnRectangle([0, 0, 0], [1000, 0, 1000], 200);
+    const box = useStudioStore.getState().customElements[2];
+    const origPos = [...box.positionMm];
+    useStudioStore.getState().startPointMove(box.id, [0, 0, 0]);
+    expect(useStudioStore.getState().pointMoveDraft).not.toBeNull();
+    useStudioStore.getState().commitPointMove([500, 300, -200]);
+    const moved = useStudioStore.getState().customElements.find((e) => e.id === box.id)!;
+    expect(moved.positionMm).toEqual([origPos[0] + 500, origPos[1] + 300, origPos[2] - 200]);
+    expect(useStudioStore.getState().pointMoveDraft).toBeNull();
+
+    // 4. Polygon 3D Vertex Handle Update
+    useStudioStore.getState().addPolygonVertex([0, 0]);
+    useStudioStore.getState().addPolygonVertex([1000, 0]);
+    useStudioStore.getState().addPolygonVertex([1000, 1000]);
+    useStudioStore.getState().commitPolygonExtrude(300);
+    const poly = useStudioStore.getState().customElements.find((e) => e.shapeType === 'polygon')!;
+    useStudioStore.getState().updatePolygonVertex(poly.id, 1, [1500, 0]);
+    const updatedPoly = useStudioStore.getState().customElements.find((e) => e.id === poly.id)!;
+    expect(updatedPoly.polygonPointsMm?.[1]).toEqual([1500, 0]);
+  });
 });

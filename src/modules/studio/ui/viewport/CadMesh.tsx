@@ -68,6 +68,7 @@ export interface CadMeshProps {
   eyedropperMode: boolean;
   pushPullFaceMode: boolean;
   placeMode?: boolean;
+  pointMoveMode?: boolean;
   lastPushPullDeltaMm: number | null;
   readOnly?: boolean;
   clippingPlanes: THREE.Plane[];
@@ -76,6 +77,9 @@ export interface CadMeshProps {
   onPaint: (id: string) => void;
   onSampleColor: (id: string) => void;
   onMeasureClick: (ptMm: [number, number, number]) => void;
+  onSurfaceHover?: (hitPtMm: [number, number, number], worldNormal: [number, number, number]) => void;
+  onSurfaceClick?: (hitPtMm: [number, number, number], worldNormal: [number, number, number]) => void;
+  onPointMovePick?: (elementId: string, hitPtMm: [number, number, number]) => void;
   onPlaceHover?: (hitPtMm: [number, number, number], worldNormal: [number, number, number]) => void;
   onPlaceClick?: (
     hitPtMm: [number, number, number],
@@ -119,6 +123,7 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
   eyedropperMode,
   pushPullFaceMode,
   placeMode = false,
+  pointMoveMode = false,
   lastPushPullDeltaMm,
   readOnly = false,
   clippingPlanes,
@@ -127,6 +132,9 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
   onPaint,
   onSampleColor,
   onMeasureClick,
+  onSurfaceHover,
+  onSurfaceClick,
+  onPointMovePick,
   onPlaceHover,
   onPlaceClick,
   onDraggingChange,
@@ -259,14 +267,23 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
         ? '#0F172A'
         : '#1E293B';
 
-  const canFacePushPull =
-    !readOnly &&
-    pushPullFaceMode &&
-    !element.locked &&
-    (!element.shapeType || element.shapeType === 'box');
+  const isPushPullSupported =
+    !element.shapeType ||
+    element.shapeType === 'box' ||
+    element.shapeType === 'polygon' ||
+    element.shapeType === 'cylinder' ||
+    element.shapeType === 'wedge' ||
+    element.shapeType === 'arch';
+
+  const canFacePushPull = !readOnly && pushPullFaceMode && !element.locked && isPushPullSupported;
 
   const showGizmo =
-    !readOnly && isPrimarySelected && !element.locked && gizmoMode !== null && !canFacePushPull;
+    !readOnly &&
+    !pointMoveMode &&
+    isPrimarySelected &&
+    !element.locked &&
+    gizmoMode !== null &&
+    !canFacePushPull;
 
   useEffect(() => {
     if (!canFacePushPull) {
@@ -326,17 +343,30 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    if (readOnly || drawMode) return;
+    if (readOnly) return;
+    const hitPtMm: [number, number, number] = [
+      e.point.x * M_TO_MM,
+      e.point.y * M_TO_MM,
+      e.point.z * M_TO_MM,
+    ];
+    if (pointMoveMode) {
+      onPointMovePick?.(element.id, hitPtMm);
+      return;
+    }
+    if (drawMode) {
+      const wn: [number, number, number] = e.face?.normal
+        ? toWorldFaceNormal(e.face.normal)
+        : [0, 1, 0];
+      onSurfaceClick?.(hitPtMm, wn);
+      return;
+    }
     if (placeMode) {
       if (e.altKey) {
         onPlaceClick?.([0, 0, 0], [0, 1, 0], element.id);
         return;
       }
       if (e.face?.normal) {
-        onPlaceClick?.(
-          [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
-          toWorldFaceNormal(e.face.normal),
-        );
+        onPlaceClick?.(hitPtMm, toWorldFaceNormal(e.face.normal));
       }
       return;
     }
@@ -349,7 +379,7 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
       return;
     }
     if (measureMode) {
-      onMeasureClick([e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM]);
+      onMeasureClick(hitPtMm);
       return;
     }
     onSelect(element.id, e.shiftKey);
@@ -542,6 +572,17 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
       onDoubleClick={handleDoubleClick}
       onPointerDown={handleFacePointerDown}
       onPointerMove={(e) => {
+        if ((drawMode || measureMode || pointMoveMode) && !readOnly) {
+          e.stopPropagation();
+          const wn: [number, number, number] = e.face?.normal
+            ? toWorldFaceNormal(e.face.normal)
+            : [0, 1, 0];
+          onSurfaceHover?.(
+            [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
+            wn,
+          );
+          return;
+        }
         if (placeMode && !readOnly && e.face?.normal) {
           e.stopPropagation();
           onPlaceHover?.(
@@ -566,7 +607,15 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
         if (readOnly) return;
         e.stopPropagation();
         setHovered(true);
-        if (placeMode && e.face?.normal) {
+        if (drawMode || measureMode || pointMoveMode) {
+          const wn: [number, number, number] = e.face?.normal
+            ? toWorldFaceNormal(e.face.normal)
+            : [0, 1, 0];
+          onSurfaceHover?.(
+            [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
+            wn,
+          );
+        } else if (placeMode && e.face?.normal) {
           onPlaceHover?.(
             [e.point.x * M_TO_MM, e.point.y * M_TO_MM, e.point.z * M_TO_MM],
             toWorldFaceNormal(e.face.normal),
@@ -576,7 +625,7 @@ export const CadMesh: React.FC<CadMeshProps> = React.memo(({
         }
         document.body.style.cursor = canFacePushPull
           ? 'ns-resize'
-          : placeMode || measureMode || drawMode
+          : placeMode || drawMode || measureMode || pointMoveMode
             ? 'crosshair'
             : 'pointer';
       }}

@@ -2,6 +2,17 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-17
+
+### Added
+- **True 3D Raycast Surface Inference (`snapPointFull3D`)**: desenhe Linhas/Perfis (`L`), Retângulos (`R`), Paredes (`W`), Círculos (`C`) e meça com Trena (`T`) diretamente **sobre qualquer face 3D existente** (paredes, lajes, telhados), com indicador visual em `[X, Y, Z]` (*Ponto Final* verde, *Ponto Médio* ciano, *Na Face* azul).
+- **Retângulos Verticais & Perfis Diagonais 3D**: Retângulos (`R`) desenhados em paredes verticais orientam automaticamente no plano `±X`/`±Z` da face; Perfis (`L`) suportam inclinação 3D completa (`[0, yaw, pitchZ]`) para mãos-francesas, terças inclinadas, corrimãos e pilares.
+- **Mover Ponto-a-Ponto (`M` → `Ponto → Ponto A→B`)**: clique no canto/face de origem (A) em uma peça e encaixe com **0,0 mm de folga** em qualquer canto, ponto médio ou face de destino (B), com linha-guia tracejada 3D.
+- **Push/Pull (`P`) em Polígonos, Cilindros, Cunhas e Arcos + Alças de Vértice 3D**: extrusão direta nas faces de `polygon`, `cylinder`, `wedge` e `arch`, além de alças 3D clicáveis nos vértices de polígonos selecionados (`updatePolygonVertex`).
+- **Iluminação ArchViz Aprimorada**: sombras direcionais suavizadas (`shadow-radius={4}`) e `ContactShadows` com maior profundidade no piso.
+
+---
+
 ## [2.10.0] - 2026-12-16
 
 ### Added

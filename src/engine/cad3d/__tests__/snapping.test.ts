@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { snapPoint3D } from '../snapping';
+import { snapPoint3D, snapPointFull3D } from '../snapping';
 import type { CadElement3D } from '../parametricBuilder';
 
 const SAMPLE_WALL: CadElement3D = {
@@ -76,5 +76,17 @@ describe('snapPoint3D (Magnetic Vertex Snap & Axis Lock)', () => {
     const midSnap = snapPoint3D([-1480, 0, -2030], [], 50, 'none', null, 180, guides);
     expect(midSnap.snapKind).toBe('midpoint');
     expect(midSnap.pointMm).toEqual([-1500, 0, -2000]);
+  });
+
+  it('snapPointFull3D snaps in full 3D [X, Y, Z] to elevated corners and surface faces', () => {
+    // Top-front-right corner of SAMPLE_WALL is [2000, 2800, 600]
+    const cornerSnap = snapPointFull3D([1955, 2765, 570], [SAMPLE_WALL], 50, 'none', null, 180, [], true);
+    expect(cornerSnap.snapKind).toBe('vertex');
+    expect(cornerSnap.pointMm).toEqual([2000, 2800, 600]);
+
+    // Mid-wall surface hit away from edges returns snapKind 'face' preserving 3D Y
+    const faceSnap = snapPointFull3D([1103, 1452, 600], [SAMPLE_WALL], 50, 'none', null, 140, [], true);
+    expect(faceSnap.snapKind).toBe('face');
+    expect(faceSnap.pointMm).toEqual([1103, 1452, 600]);
   });
 });

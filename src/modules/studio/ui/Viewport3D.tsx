@@ -45,6 +45,7 @@ import {
   parseMeasurementInput,
   resolveLiveCutouts,
   snapPoint3D,
+  snapPointFull3D,
   type AxisLock,
   type SnapKind,
 } from '@/engine';
@@ -148,6 +149,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const [drawHoverPtMm, setDrawHoverPtMm] = useState<[number, number, number] | null>(null);
+  const [drawPlaneNormal, setDrawPlaneNormal] = useState<[number, number, number]>([0, 1, 0]);
+  const [pointMoveActive, setPointMoveActive] = useState(false);
   const [placeGhostPosMm, setPlaceGhostPosMm] = useState<[number, number, number] | null>(null);
   const [hoverSnapKind, setHoverSnapKind] = useState<SnapKind>('grid');
   const [axisLock, setAxisLock] = useState<AxisLock>('none');
@@ -267,6 +270,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     clearSweepDraft,
     commitSweepTube,
     transformElement,
+    pointMoveDraft,
+    startPointMove,
+    commitPointMove,
+    cancelPointMove,
+    updatePolygonVertex,
   } = useStudioStore();
 
   const allElements = useMemo(
@@ -466,9 +474,87 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       showGuides ? constructionGuides : [],
     );
 
+  const pointMoveMode = activeTool === 'move' && pointMoveActive;
+
+  const snapSurfacePt = (
+    hitPtMm: [number, number, number],
+  ) =>
+    snapPointFull3D(
+      hitPtMm,
+      allElements,
+      snapMm,
+      axisLock,
+      pointMoveDraft ? pointMoveDraft.fromPtMm : drawStartPointMm,
+      180,
+      showGuides ? constructionGuides : [],
+      true,
+    );
+
+  const handleSurfaceHover = (
+    hitPtMm: [number, number, number],
+    worldNormal: [number, number, number],
+  ) => {
+    const snapped = snapSurfacePt(hitPtMm);
+    setDrawHoverPtMm(snapped.pointMm);
+    setHoverSnapKind(snapped.snapKind);
+    setDrawPlaneNormal(worldNormal);
+  };
+
+  const handleSurfaceClick = (
+    hitPtMm: [number, number, number],
+    worldNormal: [number, number, number],
+  ) => {
+    const pt = snapSurfacePt(hitPtMm).pointMm;
+    if (measureMode) {
+      addMeasurePoint(pt);
+      return;
+    }
+    if (!drawMode) return;
+    if (polygonMode) {
+      addPolygonVertex([pt[0], pt[2]]);
+    } else if (arcMode) {
+      if (arcDraftPointsMm.length < 2) addArcDraftPoint(pt);
+      else {
+        commitArcWall(pt, 2800, 180);
+        setDrawHoverPtMm(null);
+      }
+    } else if (sweepMode) {
+      addSweepPoint(pt);
+    } else if (!drawStartPointMm) {
+      setDrawPlaneNormal(worldNormal);
+      setDrawStartPoint(pt);
+    } else {
+      if (circleMode) {
+        const radiusMm = Math.hypot(pt[0] - drawStartPointMm[0], pt[2] - drawStartPointMm[2]);
+        addDrawnCircle(drawStartPointMm, radiusMm, 200);
+        setDrawHoverPtMm(null);
+      } else if (rectMode) {
+        addDrawnRectangle(drawStartPointMm, pt, 200, drawPlaneNormal);
+        setDrawHoverPtMm(null);
+      } else if (wallMode) {
+        addDrawnWall(drawStartPointMm, pt);
+        setDrawStartPoint(pt);
+      } else {
+        addDrawnBeam(drawStartPointMm, pt);
+        setDrawHoverPtMm(null);
+      }
+      setAxisLock('none');
+    }
+  };
+
+  const handlePointMovePick = (elementId: string, hitPtMm: [number, number, number]) => {
+    const snapped = snapSurfacePt(hitPtMm).pointMm;
+    if (!pointMoveDraft) {
+      startPointMove(elementId, snapped);
+    } else {
+      commitPointMove(snapped);
+      setDrawHoverPtMm(null);
+    }
+  };
+
   // SketchUp Arrow-Key Axis Inference Lock while drawing (ArrowRight = X Red, ArrowUp = Y Green Vertical, ArrowLeft = Z Blue)
   useEffect(() => {
-    if (!drawMode) {
+    if (!drawMode && !pointMoveMode) {
       setAxisLock('none');
       return;
     }
@@ -484,11 +570,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         setAxisLock((prev) => (prev === 'z' ? 'none' : 'z'));
       } else if (e.key === 'Escape') {
         setAxisLock('none');
+        if (pointMoveDraft) cancelPointMove();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drawMode]);
+  }, [drawMode, pointMoveMode, pointMoveDraft, cancelPointMove]);
 
   const handleContextAction = (action: string, elementId: string) => {
     setSelectedId(elementId);
@@ -593,6 +680,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     return Math.round(
       Math.hypot(
         drawHoverPtMm[0] - drawStartPointMm[0],
+        drawHoverPtMm[1] - drawStartPointMm[1],
         drawHoverPtMm[2] - drawStartPointMm[2],
       ),
     );
@@ -963,6 +1051,33 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             >
               <X className="h-3.5 w-3.5" />
             </button>
+          </div>
+        )}
+
+        {activeTool === 'move' && !clientPresentationMode && (
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-700 shadow-lg backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => {
+                setPointMoveActive((v) => !v);
+                if (pointMoveDraft) cancelPointMove();
+              }}
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition-colors ${
+                pointMoveActive
+                  ? 'bg-[#0F3D3E] text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+              title="Mover pegando um canto/ponto exato (A) e encaixando em outro ponto (B)"
+            >
+              Ponto → Ponto (A→B)
+            </button>
+            {pointMoveActive && (
+              <span className="text-[11px] text-slate-600">
+                {pointMoveDraft
+                  ? 'Clique no ponto de destino (B) para encaixar · Esc cancela'
+                  : 'Clique no canto/face de origem (A) na peça'}
+              </span>
+            )}
           </div>
         )}
 
@@ -1671,7 +1786,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {(measureMode || drawMode || placeMode) && (
+        {(measureMode || drawMode || placeMode || pointMoveMode) && (
           <mesh
             rotation={[-Math.PI / 2, 0, 0]}
             position={[0, workplaneYmm * MM_TO_M + 0.003, 0]}
@@ -1683,14 +1798,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 );
                 return;
               }
-              if (!drawMode) return;
+              if (!drawMode && !pointMoveMode) return;
               const snapped = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm);
               setDrawHoverPtMm(snapped.pointMm);
               setHoverSnapKind(snapped.snapKind);
+              setDrawPlaneNormal([0, 1, 0]);
             }}
             onClick={(e) => {
               e.stopPropagation();
-              if (placeMode) {
+              if (pointMoveMode && pointMoveDraft) {
+                const pt = snapPt(e.point.x * M_TO_MM, e.point.z * M_TO_MM, workplaneYmm).pointMm;
+                commitPointMove(pt);
+                setDrawHoverPtMm(null);
+              } else if (placeMode) {
                 if (!e.altKey) {
                   handlePlaceClick(
                     [e.point.x * M_TO_MM, workplaneYmm, e.point.z * M_TO_MM],
@@ -1726,7 +1846,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                     addDrawnCircle(drawStartPointMm, radiusMm, 200);
                     setDrawHoverPtMm(null);
                   } else if (rectMode) {
-                    addDrawnRectangle(drawStartPointMm, pt, 200);
+                    addDrawnRectangle(drawStartPointMm, pt, 200, drawPlaneNormal);
                     setDrawHoverPtMm(null);
                   } else if (wallMode) {
                     // Chain Wall Drawing: automatically keep next wall anchored at `pt` until Esc!
@@ -1768,21 +1888,59 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </mesh>
         )}
 
-        {/* Magnetic Vertex (Green) & Midpoint (Cyan) Snap Indicator Dot (SketchUp Inference!) */}
-        {drawMode &&
-          drawHoverPtMm &&
-          (hoverSnapKind === 'vertex' || hoverSnapKind === 'midpoint') && (
-            <mesh
-              position={[
-                drawHoverPtMm[0] * MM_TO_M,
-                0.08,
-                drawHoverPtMm[2] * MM_TO_M,
-              ]}
+        {/* 3D Magnetic Inference Dot & Label (Endpoint Green / Midpoint Cyan / On Face Blue) */}
+        <group
+          position={
+            drawHoverPtMm
+              ? [
+                  drawHoverPtMm[0] * MM_TO_M,
+                  drawHoverPtMm[1] * MM_TO_M + 0.015,
+                  drawHoverPtMm[2] * MM_TO_M,
+                ]
+              : [0, -100, 0]
+          }
+          visible={
+            Boolean(
+              (drawMode || pointMoveMode) &&
+                drawHoverPtMm &&
+                (hoverSnapKind === 'vertex' ||
+                  hoverSnapKind === 'midpoint' ||
+                  hoverSnapKind === 'face'),
+            )
+          }
+        >
+          <mesh>
+            <sphereGeometry args={[0.052, 16, 16]} />
+            <meshBasicMaterial
+              color={
+                hoverSnapKind === 'midpoint'
+                  ? '#06B6D4'
+                  : hoverSnapKind === 'face'
+                    ? '#2563EB'
+                    : '#10B981'
+              }
+            />
+          </mesh>
+          <Html position={[0, 0.14, 0]} center distanceFactor={8}>
+            <div
+              className={
+                (drawMode || pointMoveMode) &&
+                drawHoverPtMm &&
+                (hoverSnapKind === 'vertex' ||
+                  hoverSnapKind === 'midpoint' ||
+                  hoverSnapKind === 'face')
+                  ? 'pointer-events-none whitespace-nowrap rounded-full bg-slate-900/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow'
+                  : 'hidden'
+              }
             >
-              <sphereGeometry args={[0.075, 16, 16]} />
-              <meshBasicMaterial color={hoverSnapKind === 'midpoint' ? '#06B6D4' : '#10B981'} />
-            </mesh>
-          )}
+              {hoverSnapKind === 'vertex'
+                ? 'Ponto Final'
+                : hoverSnapKind === 'midpoint'
+                  ? 'Ponto Médio'
+                  : 'Na Face'}
+            </div>
+          </Html>
+        </group>
 
         {/* Axis Lock Inference Guide Line (Red = X, Green = Y Vertical, Blue = Z) */}
         {drawMode && drawStartPointMm && axisLock !== 'none' && (
@@ -1930,21 +2088,36 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           </group>
         )}
 
-        {/* Live Interactive Rectangle Ghost Preview */}
+        {/* Live Interactive Rectangle Ghost Preview (Supports Horizontal Floor & Vertical Wall Faces) */}
         {rectMode && drawStartPointMm && drawHoverPtMm && (
           <mesh
             position={[
               ((drawStartPointMm[0] + drawHoverPtMm[0]) / 2) * MM_TO_M,
-              0.1,
+              ((drawStartPointMm[1] + drawHoverPtMm[1]) / 2) * MM_TO_M +
+                (Math.abs(drawPlaneNormal[1]) >= 0.5 ? 0.1 : 0),
               ((drawStartPointMm[2] + drawHoverPtMm[2]) / 2) * MM_TO_M,
             ]}
           >
             <boxGeometry
-              args={[
-                Math.max(0.05, Math.abs(drawHoverPtMm[0] - drawStartPointMm[0]) * MM_TO_M),
-                0.2,
-                Math.max(0.05, Math.abs(drawHoverPtMm[2] - drawStartPointMm[2]) * MM_TO_M),
-              ]}
+              args={
+                Math.abs(drawPlaneNormal[1]) >= 0.5
+                  ? [
+                      Math.max(0.05, Math.abs(drawHoverPtMm[0] - drawStartPointMm[0]) * MM_TO_M),
+                      0.2,
+                      Math.max(0.05, Math.abs(drawHoverPtMm[2] - drawStartPointMm[2]) * MM_TO_M),
+                    ]
+                  : Math.abs(drawPlaneNormal[0]) >= Math.abs(drawPlaneNormal[2])
+                    ? [
+                        0.2,
+                        Math.max(0.05, Math.abs(drawHoverPtMm[1] - drawStartPointMm[1]) * MM_TO_M),
+                        Math.max(0.05, Math.abs(drawHoverPtMm[2] - drawStartPointMm[2]) * MM_TO_M),
+                      ]
+                    : [
+                        Math.max(0.05, Math.abs(drawHoverPtMm[0] - drawStartPointMm[0]) * MM_TO_M),
+                        Math.max(0.05, Math.abs(drawHoverPtMm[1] - drawStartPointMm[1]) * MM_TO_M),
+                        0.2,
+                      ]
+              }
             />
             <meshStandardMaterial color="#0F3D3E" transparent opacity={0.3} />
             <Edges color="#0F3D3E" />
@@ -2109,6 +2282,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 eyedropperMode={eyedropperMode}
                 pushPullFaceMode={pushPullFaceMode}
                 placeMode={placeMode}
+                pointMoveMode={pointMoveMode}
                 lastPushPullDeltaMm={lastPushPullDeltaMm}
                 readOnly={clientPresentationMode}
                 clippingPlanes={clippingPlanes}
@@ -2117,6 +2291,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 onPaint={(id) => paintElement(id)}
                 onSampleColor={(id) => sampleColorFromElement(id)}
                 onMeasureClick={addMeasurePoint}
+                onSurfaceHover={handleSurfaceHover}
+                onSurfaceClick={handleSurfaceClick}
+                onPointMovePick={handlePointMovePick}
                 onPlaceHover={handlePlaceHover}
                 onPlaceClick={handlePlaceClick}
                 onDraggingChange={setIsDraggingGizmo}
@@ -2217,6 +2394,74 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
             </Html>
           </group>
         )}
+
+        {/* Point-to-Point Move (M -> A->B) Live Guide Line */}
+        {pointMoveDraft && drawHoverPtMm && (
+          <group>
+            <Line
+              points={[
+                [
+                  pointMoveDraft.fromPtMm[0] * MM_TO_M,
+                  pointMoveDraft.fromPtMm[1] * MM_TO_M,
+                  pointMoveDraft.fromPtMm[2] * MM_TO_M,
+                ],
+                [
+                  drawHoverPtMm[0] * MM_TO_M,
+                  drawHoverPtMm[1] * MM_TO_M,
+                  drawHoverPtMm[2] * MM_TO_M,
+                ],
+              ]}
+              color="#0F3D3E"
+              lineWidth={2.5}
+              dashed
+              dashSize={0.14}
+              gapSize={0.08}
+            />
+            <mesh
+              position={[
+                pointMoveDraft.fromPtMm[0] * MM_TO_M,
+                pointMoveDraft.fromPtMm[1] * MM_TO_M,
+                pointMoveDraft.fromPtMm[2] * MM_TO_M,
+              ]}
+            >
+              <sphereGeometry args={[0.055, 16, 16]} />
+              <meshBasicMaterial color="#F59E0B" />
+            </mesh>
+          </group>
+        )}
+
+        {/* 3D Vertex Handles on Selected Custom Polygon (click a corner to expand +100mm, Alt+click -100mm) */}
+        {!clientPresentationMode &&
+          !cinemaMode &&
+          selectedId &&
+          (() => {
+            const poly = allElements.find(
+              (el) => el.id === selectedId && el.shapeType === 'polygon' && el.polygonPointsMm?.length,
+            );
+            if (!poly || !poly.polygonPointsMm) return null;
+            return poly.polygonPointsMm.map(([vx, vz], idx) => (
+              <mesh
+                key={`poly-v-${poly.id}-${idx}`}
+                position={[
+                  (poly.positionMm[0] + vx) * MM_TO_M,
+                  (poly.positionMm[1] + poly.sizeMm[1] / 2) * MM_TO_M + 0.04,
+                  (poly.positionMm[2] + vz) * MM_TO_M,
+                ]}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const len = Math.hypot(vx, vz) || 1;
+                  const step = e.altKey ? -100 : 100;
+                  updatePolygonVertex(poly.id, idx, [
+                    Math.round(vx + (vx / len) * step),
+                    Math.round(vz + (vz / len) * step),
+                  ]);
+                }}
+              >
+                <sphereGeometry args={[0.055, 14, 14]} />
+                <meshBasicMaterial color="#0F3D3E" />
+              </mesh>
+            ));
+          })()}
 
         <group>
           <Html position={[0, heightM + 0.3, 0]} center distanceFactor={8}>

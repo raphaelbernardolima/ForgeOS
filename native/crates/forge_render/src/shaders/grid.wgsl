@@ -1,15 +1,21 @@
-// ForgeOS Native — Infinite Anti-Aliased Architectural Ground Grid (Y = 0)
+// ForgeOS Native — Infinite Shadow-Receiving Architectural Ground & Grid (Y = 0)
 
-struct CameraUniform {
+struct SceneUniform {
     view_proj: mat4x4<f32>,
+    inv_view_proj: mat4x4<f32>,
+    sun_view_proj: mat4x4<f32>,
     eye_pos: vec4<f32>,
     sun_dir: vec4<f32>,
-    sky_color: vec4<f32>,
-    horizon_color: vec4<f32>,
+    sky_zenith: vec4<f32>,
+    sky_horizon: vec4<f32>,
 };
 
 @group(0) @binding(0)
-var<uniform> cam: CameraUniform;
+var<uniform> scene: SceneUniform;
+@group(0) @binding(1)
+var shadow_tex: texture_depth_2d;
+@group(0) @binding(2)
+var shadow_sampler: sampler_comparison;
 
 struct VertexOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -19,19 +25,41 @@ struct VertexOut {
 @vertex
 fn vs_main(@builtin(vertex_index) idx: u32) -> VertexOut {
     var positions = array<vec2<f32>, 6>(
-        vec2<f32>(-90.0, -90.0),
-        vec2<f32>( 90.0, -90.0),
-        vec2<f32>( 90.0,  90.0),
-        vec2<f32>(-90.0, -90.0),
-        vec2<f32>( 90.0,  90.0),
-        vec2<f32>(-90.0,  90.0),
+        vec2<f32>(-120.0, -120.0),
+        vec2<f32>( 120.0, -120.0),
+        vec2<f32>( 120.0,  120.0),
+        vec2<f32>(-120.0, -120.0),
+        vec2<f32>( 120.0,  120.0),
+        vec2<f32>(-120.0,  120.0),
     );
     let p = positions[idx];
-    let world = vec3<f32>(p.x, -0.002, p.y);
+    let world = vec3<f32>(p.x, 0.0, p.y);
     var out: VertexOut;
-    out.clip_pos = cam.view_proj * vec4<f32>(world, 1.0);
+    out.clip_pos = scene.view_proj * vec4<f32>(world, 1.0);
     out.world_pos = world;
     return out;
+}
+
+fn sample_sun_shadow(world_pos: vec3<f32>) -> f32 {
+    let lp = scene.sun_view_proj * vec4<f32>(world_pos, 1.0);
+    let ndc = lp.xyz / lp.w;
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, -ndc.y * 0.5 + 0.5);
+    if (uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998 || ndc.z < 0.0 || ndc.z > 1.0) {
+        return 1.0;
+    }
+    let texel = 1.0 / 2048.0;
+    let ref_z = ndc.z - 0.0012;
+    var sum = 0.0;
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>(-texel, -texel), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>(   0.0, -texel), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>( texel, -texel), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>(-texel,    0.0), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv, ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>( texel,    0.0), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>(-texel,  texel), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>(   0.0,  texel), ref_z);
+    sum += textureSampleCompareLevel(shadow_tex, shadow_sampler, uv + vec2<f32>( texel,  texel), ref_z);
+    return sum / 9.0;
 }
 
 @fragment
@@ -39,7 +67,6 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let coord = in.world_pos.xz;
     let deriv = fwidth(coord);
 
-    // 1m minor grid + 5m major grid
     let minor_grid = abs(fract(coord - 0.5) - 0.5) / max(deriv, vec2<f32>(0.0005));
     let minor_line = 1.0 - min(min(minor_grid.x, minor_grid.y), 1.0);
 
@@ -48,21 +75,21 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let major_grid = abs(fract(major_coord - 0.5) - 0.5) / max(major_deriv, vec2<f32>(0.0005));
     let major_line = 1.0 - min(min(major_grid.x, major_grid.y), 1.0);
 
-    // Subtle ground tone
-    var color = vec3<f32>(0.84, 0.87, 0.85);
-    color = mix(color, vec3<f32>(0.68, 0.72, 0.75), minor_line * 0.35);
-    color = mix(color, vec3<f32>(0.48, 0.54, 0.58), major_line * 0.55);
+    // Architectural warm-neutral ground receiving real-time directional sun shadows!
+    let shadow = mix(0.56, 1.0, sample_sun_shadow(in.world_pos));
+    var color = vec3<f32>(0.83, 0.86, 0.83) * shadow;
+    color = mix(color, vec3<f32>(0.64, 0.69, 0.72) * shadow, minor_line * 0.28);
+    color = mix(color, vec3<f32>(0.45, 0.51, 0.56) * shadow, major_line * 0.45);
 
-    // Crisp SketchUp-style X (Red) and Z (Blue) origin axes
-    let axis_x = 1.0 - clamp(abs(coord.y) / max(deriv.y * 1.6, 0.004), 0.0, 1.0);
-    let axis_z = 1.0 - clamp(abs(coord.x) / max(deriv.x * 1.6, 0.004), 0.0, 1.0);
-    color = mix(color, vec3<f32>(0.85, 0.22, 0.22), axis_x * 0.85);
-    color = mix(color, vec3<f32>(0.18, 0.44, 0.86), axis_z * 0.85);
+    // Crisp X (Red) and Z (Blue) origin axes
+    let axis_x = 1.0 - clamp(abs(coord.y) / max(deriv.y * 1.5, 0.004), 0.0, 1.0);
+    let axis_z = 1.0 - clamp(abs(coord.x) / max(deriv.x * 1.5, 0.004), 0.0, 1.0);
+    color = mix(color, vec3<f32>(0.82, 0.22, 0.22), axis_x * 0.75);
+    color = mix(color, vec3<f32>(0.18, 0.44, 0.84), axis_z * 0.75);
 
-    // Smooth radial fade into atmospheric horizon
-    let dist = length(in.world_pos.xz - cam.eye_pos.xz);
-    let fade = 1.0 - smoothstep(14.0, 62.0, dist);
-    let final_col = mix(cam.horizon_color.rgb, color, fade);
+    let dist = length(in.world_pos.xz - scene.eye_pos.xz);
+    let fade = 1.0 - smoothstep(18.0, 82.0, dist);
+    let final_col = mix(scene.sky_horizon.rgb, color, fade);
 
     return vec4<f32>(final_col, 1.0);
 }

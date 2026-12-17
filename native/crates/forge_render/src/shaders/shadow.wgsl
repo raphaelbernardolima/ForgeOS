@@ -8,6 +8,8 @@ struct SceneUniform {
     sun_dir: vec4<f32>,
     sky_zenith: vec4<f32>,
     sky_horizon: vec4<f32>,
+    lighting_mood: vec4<f32>,
+    point_lights: array<vec4<f32>, 4>,
 };
 
 @group(0) @binding(0)

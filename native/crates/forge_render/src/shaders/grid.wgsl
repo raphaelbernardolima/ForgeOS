@@ -8,6 +8,8 @@ struct SceneUniform {
     sun_dir: vec4<f32>,
     sky_zenith: vec4<f32>,
     sky_horizon: vec4<f32>,
+    lighting_mood: vec4<f32>,
+    point_lights: array<vec4<f32>, 4>,
 };
 
 @group(0) @binding(0)
@@ -66,6 +68,7 @@ fn sample_sun_shadow(world_pos: vec3<f32>) -> f32 {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let coord = in.world_pos.xz;
     let deriv = fwidth(coord);
+    let is_night = scene.lighting_mood.x > 1.5;
 
     let minor_grid = abs(fract(coord - 0.5) - 0.5) / max(deriv, vec2<f32>(0.0005));
     let minor_line = 1.0 - min(min(minor_grid.x, minor_grid.y), 1.0);
@@ -75,17 +78,27 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let major_grid = abs(fract(major_coord - 0.5) - 0.5) / max(major_deriv, vec2<f32>(0.0005));
     let major_line = 1.0 - min(min(major_grid.x, major_grid.y), 1.0);
 
-    // Architectural warm-neutral ground receiving real-time directional sun shadows!
     let shadow = mix(0.56, 1.0, sample_sun_shadow(in.world_pos));
-    var color = vec3<f32>(0.83, 0.86, 0.83) * shadow;
-    color = mix(color, vec3<f32>(0.64, 0.69, 0.72) * shadow, minor_line * 0.28);
-    color = mix(color, vec3<f32>(0.45, 0.51, 0.56) * shadow, major_line * 0.45);
+    let base_ground = select(vec3<f32>(0.83, 0.86, 0.83), vec3<f32>(0.08, 0.11, 0.16), is_night);
+    var color = base_ground * shadow;
+    let grid_col = select(vec3<f32>(0.55, 0.60, 0.65), vec3<f32>(0.22, 0.28, 0.36), is_night);
+    color = mix(color, grid_col * shadow, minor_line * 0.26 + major_line * 0.40);
+
+    // Warm indoor/garden light spill on the ground at night
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let lp = scene.point_lights[i];
+        if (lp.w > 0.01) {
+            let d = length(lp.xyz - in.world_pos);
+            let atten = lp.w / (1.0 + 0.16 * d + 0.08 * d * d);
+            color += vec3<f32>(1.0, 0.80, 0.52) * atten * 0.35;
+        }
+    }
 
     // Crisp X (Red) and Z (Blue) origin axes
     let axis_x = 1.0 - clamp(abs(coord.y) / max(deriv.y * 1.5, 0.004), 0.0, 1.0);
     let axis_z = 1.0 - clamp(abs(coord.x) / max(deriv.x * 1.5, 0.004), 0.0, 1.0);
-    color = mix(color, vec3<f32>(0.82, 0.22, 0.22), axis_x * 0.75);
-    color = mix(color, vec3<f32>(0.18, 0.44, 0.84), axis_z * 0.75);
+    color = mix(color, vec3<f32>(0.82, 0.22, 0.22), axis_x * 0.72);
+    color = mix(color, vec3<f32>(0.18, 0.44, 0.84), axis_z * 0.72);
 
     let dist = length(in.world_pos.xz - scene.eye_pos.xz);
     let fade = 1.0 - smoothstep(18.0, 82.0, dist);

@@ -2,6 +2,17 @@
 
 Todas as mudanças notáveis no **ForgeOS** são documentadas neste arquivo seguindo o formato [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] - 2026-12-16
+
+### Added
+- **Plano de Trabalho / Andares Dinâmicos (`workplaneYmm`)**: desenhe paredes (`W`), retângulos (`R`), círculos (`C`) e perfis (`L`) diretamente no **Térreo (`0m`)**, **2º Andar (`2.8m`)**, **Cobertura (`5.6m`)** ou no **Topo da Peça selecionada** com grade visual elevada em 3D.
+- **Ímã Face-a-Face ao Mover (`M`)**: novo kernel puro `snapElementPositionToNeighbors` encaixa peças rente umas às outras com **0 mm de folga** ao soltar o Gizmo (com botão liga/desliga no dock).
+- **Desenho Vertical com Seta `↑` (Eixo Y Verde)**: ao desenhar perfis metálicos (`L`), pressione `↑` para puxar pilares, postes de portão e montantes verticais direto no 3D (ou digite a altura no VCB).
+- **Gerador Visual de Ripado / Grades / Repetição (`X / Y / Z`)**: seletor de eixo `X | Y | Z` + presets 1-clique (`Grade 10×`, `Ripado 8×`, `Níveis Y 4×`) no Inspetor.
+- **Gestão Segura de Projetos**: título do projeto editável no topo, botão **Salvar** visível, aviso antes de trocar template sobre peças editadas, e ações **Duplicar Projeto** + **Baixar `.forge`** no Hub de Projetos.
+
+---
+
 ## [2.9.0] - 2026-12-13
 
 ### Added

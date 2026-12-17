@@ -6,7 +6,7 @@
 
 import type { CadElement3D, ConstructionGuide3D } from './parametricBuilder';
 
-export type AxisLock = 'none' | 'x' | 'z';
+export type AxisLock = 'none' | 'x' | 'y' | 'z';
 export type SnapKind = 'vertex' | 'midpoint' | 'axis' | 'grid';
 
 export interface SnapResult3D {
@@ -56,18 +56,25 @@ export function snapPoint3D(
 ): SnapResult3D {
   let [x, y, z] = rawPtMm;
 
-  // 1. Axis inference lock (SketchUp ArrowRight = X red, ArrowLeft = Z blue)
+  // 1. Axis inference lock (SketchUp ArrowRight = X red, ArrowUp = Y green vertical, ArrowLeft = Z blue)
   if (startPtMm && axisLock === 'x') {
     const snappedX = gridMm > 0 ? Math.round(x / gridMm) * gridMm : Math.round(x);
     return {
-      pointMm: [snappedX, y, startPtMm[2]],
+      pointMm: [snappedX, startPtMm[1], startPtMm[2]],
+      snapKind: 'axis',
+    };
+  }
+  if (startPtMm && axisLock === 'y') {
+    const snappedY = gridMm > 0 ? Math.round(y / gridMm) * gridMm : Math.round(y);
+    return {
+      pointMm: [startPtMm[0], Math.max(0, snappedY), startPtMm[2]],
       snapKind: 'axis',
     };
   }
   if (startPtMm && axisLock === 'z') {
     const snappedZ = gridMm > 0 ? Math.round(z / gridMm) * gridMm : Math.round(z);
     return {
-      pointMm: [startPtMm[0], y, snappedZ],
+      pointMm: [startPtMm[0], startPtMm[1], snappedZ],
       snapKind: 'axis',
     };
   }

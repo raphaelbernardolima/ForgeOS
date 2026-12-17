@@ -448,4 +448,35 @@ describe('useStudioStore (Zustand CAD Studio + Undo/Redo)', () => {
     useStudioStore.getState().undo();
     expect(useStudioStore.getState().customElements.length).toBe(6);
   });
+
+  it('supports Multi-Floor Workplane (2º Andar), Vertical Beams (Y Axis), Magnetic Move Snap & Editable Project Title', () => {
+    useStudioStore.getState().clearAllElements();
+    useStudioStore.getState().setProjectTitle('Casa Praia 2 Andares');
+    expect(useStudioStore.getState().projectTitle).toBe('Casa Praia 2 Andares');
+
+    // Set active drawing floor to 2nd Floor (2800mm) and draw a wall -> center Y must be 2800 + 1400 = 4200mm
+    useStudioStore.getState().setWorkplaneYmm(2800);
+    useStudioStore.getState().addDrawnWall([0, 2800, 0], [3000, 2800, 0]);
+    const upperWall = useStudioStore.getState().customElements[0];
+    expect(upperWall.positionMm[1]).toBe(4200);
+
+    // Draw a vertical column along Y axis (ArrowUp)
+    useStudioStore.getState().setWorkplaneYmm(0);
+    useStudioStore.getState().addDrawnBeam([0, 0, 0], [0, 2400, 0]);
+    const col = useStudioStore.getState().customElements[1];
+    expect(col.sizeMm[1]).toBe(2400);
+    expect(col.name).toContain('Pilar');
+
+    // Set workplane directly from top of selected column
+    useStudioStore.getState().setSelectedId(col.id);
+    const topY = useStudioStore.getState().setWorkplaneFromSelectedTop();
+    expect(topY).toBe(2400);
+    expect(useStudioStore.getState().workplaneYmm).toBe(2400);
+
+    // Magnetic snap toggle
+    expect(useStudioStore.getState().magneticSnapEnabled).toBe(true);
+    useStudioStore.getState().toggleMagneticSnap();
+    expect(useStudioStore.getState().magneticSnapEnabled).toBe(false);
+    useStudioStore.getState().toggleMagneticSnap();
+  });
 });

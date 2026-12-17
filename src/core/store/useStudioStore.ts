@@ -21,6 +21,7 @@ import {
   cutOpeningInWall,
   decodeSceneFromHash,
   parseCopilotPrompt,
+  snapElementPositionToNeighbors,
   type CadElement3D,
   type CadShapeType,
   type CadTemplateId,
@@ -118,6 +119,9 @@ export interface StudioState {
   selectedId: string | null;
   selectedIds: string[];
   snapMm: number;
+  workplaneYmm: number;
+  magneticSnapEnabled: boolean;
+  projectTitle: string;
   displayUnit: DisplayUnit;
   showDimensions: boolean;
   showGrid: boolean;
@@ -181,6 +185,10 @@ export interface StudioState {
   groupSelectedElements: () => void;
   ungroupSelectedElements: () => void;
   setSnapMm: (mm: number) => void;
+  setWorkplaneYmm: (mm: number) => void;
+  setWorkplaneFromSelectedTop: () => number | null;
+  toggleMagneticSnap: () => void;
+  setProjectTitle: (title: string) => void;
   setDisplayUnit: (unit: DisplayUnit) => void;
   toggleDimensions: () => void;
   toggleGrid: () => void;
@@ -320,6 +328,7 @@ export interface StudioState {
       sizeMm?: [number, number, number];
       rotationRad?: [number, number, number];
     },
+    useMagneticSnap?: boolean,
   ) => void;
   setElementMaterial: (id: string, material: BaseMaterial) => void;
   setElementProfile: (id: string, profileType: MetalProfileType) => void;
@@ -447,6 +456,11 @@ export const useStudioStore = create<StudioState>((set, get) => {
     selectedId: null,
     selectedIds: [],
     snapMm: 50,
+    workplaneYmm: 0,
+    magneticSnapEnabled: true,
+    projectTitle:
+      SHOWROOM_TEMPLATES.find((t) => t.id === initial.config.template)?.name ??
+      initial.config.modelCode,
     displayUnit: initialDisplayUnit,
     showDimensions: true,
     showGrid: true,
@@ -747,6 +761,28 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
     setSnapMm: (snapMm) => set({ snapMm }),
+    setWorkplaneYmm: (mm) =>
+      set({ workplaneYmm: Math.max(0, Math.min(20000, Math.round(mm))) }),
+    setWorkplaneFromSelectedTop: () => {
+      const { selectedId, parametricElements, customElements } = get();
+      if (!selectedId) return null;
+      const el =
+        customElements.find((e) => e.id === selectedId) ??
+        parametricElements.find((e) => e.id === selectedId);
+      if (!el) return null;
+      const topY = Math.max(0, Math.round(el.positionMm[1] + el.sizeMm[1] / 2));
+      set({ workplaneYmm: topY });
+      return topY;
+    },
+    toggleMagneticSnap: () => set((s) => ({ magneticSnapEnabled: !s.magneticSnapEnabled })),
+    setProjectTitle: (title) => {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      set((s) => ({
+        projectTitle: trimmed,
+        config: { ...s.config, modelCode: trimmed.slice(0, 36) },
+      }));
+    },
     setDisplayUnit: (displayUnit) => {
       localStorageRepository.save(UNIT_STORAGE_KEY, displayUnit);
       set({ displayUnit });
@@ -1378,14 +1414,14 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const diameter = safeRadius * 2;
       const h = Math.max(20, Math.round(heightMm));
       const history = pushHistory();
-      const { customElements, config } = get();
+      const { customElements, config, workplaneYmm } = get();
       const idx = customElements.length + 1;
 
       const newEl: CadElement3D = {
         id: `custom-circle-${Date.now()}-${idx}`,
         name: `Círculo / Cilindro 3D #${idx}`,
         layer: 'custom',
-        positionMm: [Math.round(centerMm[0]), Math.round(h / 2), Math.round(centerMm[2])],
+        positionMm: [Math.round(centerMm[0]), Math.round(workplaneYmm + h / 2), Math.round(centerMm[2])],
         sizeMm: [diameter, h, diameter],
         rotationRad: [0, 0, 0],
         material: config.material,
@@ -2071,7 +2107,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (lengthMm < 100) return;
 
       const history = pushHistory();
-      const { customElements, config } = get();
+      const { customElements, config, workplaneYmm } = get();
       const wallH = 2800;
       const wallT = 150;
       const yaw = Math.atan2(-dz, dx);
@@ -2082,7 +2118,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         layer: 'custom',
         positionMm: [
           Math.round((startMm[0] + endMm[0]) / 2),
-          wallH / 2,
+          Math.round(workplaneYmm + wallH / 2),
           Math.round((startMm[2] + endMm[2]) / 2),
         ],
         sizeMm: [Math.round(lengthMm), wallH, wallT],
@@ -2113,7 +2149,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (w < 60 || d < 60) return;
 
       const history = pushHistory();
-      const { customElements, config } = get();
+      const { customElements, config, workplaneYmm } = get();
       const h = Math.max(30, Math.round(heightMm));
       const newRect: CadElement3D = {
         id: `custom-rect-${Date.now()}`,
@@ -2121,7 +2157,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
         layer: 'custom',
         positionMm: [
           Math.round((cornerAMm[0] + cornerBMm[0]) / 2),
-          Math.round(h / 2),
+          Math.round(workplaneYmm + h / 2),
           Math.round((cornerAMm[2] + cornerBMm[2]) / 2),
         ],
         sizeMm: [Math.round(w), h, Math.round(d)],
@@ -2188,23 +2224,27 @@ export const useStudioStore = create<StudioState>((set, get) => {
       if (lengthMm < 40) return;
 
       const history = pushHistory();
-      const { customElements, config, activeProfileType } = get();
+      const { customElements, config, activeProfileType, workplaneYmm } = get();
       const spec = METAL_PROFILES[activeProfileType];
       const idx = customElements.length + 1;
 
+      const isVertical = Math.abs(dy) > Math.max(Math.abs(dx), Math.abs(dz));
       const midX = (startMm[0] + endMm[0]) / 2;
-      const midY = Math.max(spec.defaultSectionMm[1] / 2, (startMm[1] + endMm[1]) / 2);
+      const midY = isVertical
+        ? Math.max(lengthMm / 2, (startMm[1] + endMm[1]) / 2)
+        : Math.max(workplaneYmm + spec.defaultSectionMm[1] / 2, (startMm[1] + endMm[1]) / 2);
       const midZ = (startMm[2] + endMm[2]) / 2;
 
-      // Orient along XZ horizontal plane (yaw around Y)
-      const yaw = Math.atan2(-dz, dx);
+      const yaw = isVertical ? 0 : Math.atan2(-dz, dx);
 
       const newBeam: CadElement3D = {
         id: `custom-drawn-${Date.now()}-${idx}`,
-        name: `${spec.shortLabel} (${Math.round(lengthMm)}mm)`,
+        name: `${isVertical ? 'Pilar ' : ''}${spec.shortLabel} (${Math.round(lengthMm)}mm)`,
         layer: 'custom',
         positionMm: [Math.round(midX), Math.round(midY), Math.round(midZ)],
-        sizeMm: [Math.round(lengthMm), spec.defaultSectionMm[0], spec.defaultSectionMm[1]],
+        sizeMm: isVertical
+          ? [spec.defaultSectionMm[0], Math.round(lengthMm), spec.defaultSectionMm[1]]
+          : [Math.round(lengthMm), spec.defaultSectionMm[0], spec.defaultSectionMm[1]],
         rotationRad: [0, yaw, 0],
         material: config.material,
         profileType: activeProfileType,
@@ -2444,7 +2484,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       });
     },
 
-    transformElement: (id, patch) => {
+    transformElement: (id, patch, useMagneticSnap = false) => {
       const pool = resolveEditablePool(id);
       const idx = pool.customElements.findIndex((e) => e.id === id);
       if (idx === -1 || pool.customElements[idx].locked) return;
@@ -2452,6 +2492,7 @@ export const useStudioStore = create<StudioState>((set, get) => {
       const target = pool.customElements[idx];
       const targetGroupId = target.groupId;
       const targetCompId = target.componentId;
+      const { magneticSnapEnabled, workplaneYmm } = get();
 
       const nextSize: [number, number, number] = patch.sizeMm
         ? [
@@ -2461,13 +2502,24 @@ export const useStudioStore = create<StudioState>((set, get) => {
           ]
         : target.sizeMm;
 
-      const nextPos: [number, number, number] = patch.positionMm
+      let nextPos: [number, number, number] = patch.positionMm
         ? [
             Math.round(patch.positionMm[0]),
             Math.max(nextSize[1] / 2, Math.round(patch.positionMm[1])),
             Math.round(patch.positionMm[2]),
           ]
         : target.positionMm;
+
+      if (useMagneticSnap && magneticSnapEnabled && patch.positionMm) {
+        const snapped = snapElementPositionToNeighbors(
+          { ...target, sizeMm: nextSize },
+          nextPos,
+          [...pool.parametricElements, ...pool.customElements],
+          120,
+          workplaneYmm,
+        );
+        nextPos = snapped.positionMm;
+      }
 
       const dx = nextPos[0] - target.positionMm[0];
       const dy = nextPos[1] - target.positionMm[1];

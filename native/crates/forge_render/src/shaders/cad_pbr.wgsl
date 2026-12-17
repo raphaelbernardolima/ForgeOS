@@ -1,4 +1,4 @@
-// ForgeOS Native — ArchViz PBR + 9-Tap PCF Soft Shadows + World-Space Triplanar Materials + ACES
+// ForgeOS Native — ArchViz PBR + 9-Tap PCF Soft Shadows + 4x Warm Point Lights (2700K) + Triplanar Materials + ACES
 
 struct SceneUniform {
     view_proj: mat4x4<f32>,
@@ -8,6 +8,8 @@ struct SceneUniform {
     sun_dir: vec4<f32>,
     sky_zenith: vec4<f32>,
     sky_horizon: vec4<f32>,
+    lighting_mood: vec4<f32>, // x: 0=Day, 1=Sunset, 2=Night, y: ambient_scale
+    point_lights: array<vec4<f32>, 4>,
 };
 
 @group(0) @binding(0)
@@ -21,7 +23,7 @@ struct VertexIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec4<f32>,
-    @location(3) pbr: vec4<f32>, // x = roughness, y = metallic, z = state (0=none, 1=selected, 2=hovered), w = mat_id
+    @location(3) pbr: vec4<f32>,
 };
 
 struct VertexOut {
@@ -43,7 +45,6 @@ fn vs_main(in: VertexIn) -> VertexOut {
     return out;
 }
 
-// Flat unlit pass for crisp architectural crease lines & selection highlights
 @fragment
 fn fs_edge(in: VertexOut) -> @location(0) vec4<f32> {
     let dist = length(scene.eye_pos.xyz - in.world_pos);
@@ -79,19 +80,16 @@ fn value_noise(p: vec3<f32>) -> f32 {
 }
 
 fn procedural_albedo(base: vec3<f32>, pos: vec3<f32>, mat_id: f32) -> vec3<f32> {
-    // 1: Concrete (subtle mineral speckle + architectural 1.2m formwork joints)
     if (abs(mat_id - 1.0) < 0.4) {
         let grain = (value_noise(pos * 18.0) - 0.5) * 0.07 + (value_noise(pos * 3.5) - 0.5) * 0.05;
         let seam_y = smoothstep(0.018, 0.0, abs(fract(pos.y / 1.2) - 0.5));
         let seam_x = smoothstep(0.012, 0.0, abs(fract((pos.x + pos.z) / 2.4) - 0.5));
         return (base + grain) * (1.0 - max(seam_y, seam_x) * 0.14);
     }
-    // 2: PlasterWhite (fine mineral stucco)
     if (abs(mat_id - 2.0) < 0.4) {
         let stucco = (value_noise(pos * 32.0) - 0.5) * 0.035;
         return base + stucco;
     }
-    // 3: OakWood (rich 3D wood grain fibers + plank seams)
     if (abs(mat_id - 3.0) < 0.4) {
         let coord = pos.x * 2.2 + pos.y * 0.8 + pos.z * 2.2;
         let warp = value_noise(pos * vec3<f32>(3.0, 9.0, 3.0)) * 2.4;
@@ -100,7 +98,6 @@ fn procedural_albedo(base: vec3<f32>, pos: vec3<f32>, mat_id: f32) -> vec3<f32> 
         let wood = mix(base * 0.82, base * 1.14, ring);
         return wood * (1.0 - plank * 0.22);
     }
-    // 5: Travertine Marble (veins + 1.2m stone tile joints)
     if (abs(mat_id - 5.0) < 0.4) {
         let vein = sin(pos.x * 3.5 + pos.z * 2.2 + value_noise(pos * 4.5) * 3.2) * 0.5 + 0.5;
         let tile_x = smoothstep(0.012, 0.0, abs(fract(pos.x / 1.2) - 0.5));
@@ -108,19 +105,16 @@ fn procedural_albedo(base: vec3<f32>, pos: vec3<f32>, mat_id: f32) -> vec3<f32> 
         let stone = mix(base * 0.93, base * 1.05, vein);
         return stone * (1.0 - max(tile_x, tile_z) * 0.12);
     }
-    // 6: Terracotta Roof Tiles (corrugated tile ribs)
     if (abs(mat_id - 6.0) < 0.4) {
         let wave = sin((pos.x + pos.z) * 26.0) * 0.08;
         let row = smoothstep(0.03, 0.0, abs(fract(pos.y * 2.8) - 0.5));
         return (base + wave) * (1.0 - row * 0.18);
     }
-    // 8: Landscape Grass (natural multi-scale organic lawn)
     if (abs(mat_id - 8.0) < 0.4) {
         let macro_patch = value_noise(pos * 1.4);
         let blades = value_noise(pos * 28.0);
         return mix(base * 0.84, base * 1.22, macro_patch * 0.6 + blades * 0.4);
     }
-    // 10: Pool Water (crystal turquoise caustics)
     if (abs(mat_id - 10.0) < 0.4) {
         let w1 = sin(pos.x * 7.0 + cos(pos.z * 6.0)) * 0.5 + 0.5;
         let w2 = cos(pos.z * 8.5 - pos.x * 5.0) * 0.5 + 0.5;
@@ -174,47 +168,58 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let metallic = clamp(in.pbr.y, 0.0, 1.0);
     let state = in.pbr.z;
     let mat_id = in.pbr.w;
+    let is_night = scene.lighting_mood.x > 1.5;
 
     let albedo = procedural_albedo(in.color.rgb, in.world_pos, mat_id);
     let alpha = in.color.a;
 
-    // 1. Directional Sun + Real-Time 2048x2048 9-Tap PCF Shadow Map!
+    // 1. Directional Sun / Moon + 2048x2048 9-Tap PCF Shadows
     let ndotl = max(dot(N, L), 0.0);
     let shadow = sample_sun_shadow(in.world_pos, N, L);
-    let sun_radiance = vec3<f32>(1.0, 0.96, 0.88) * scene.sun_dir.w * shadow;
+    let sun_tint = select(vec3<f32>(1.0, 0.96, 0.88), vec3<f32>(0.55, 0.68, 0.92), is_night);
+    let sun_radiance = sun_tint * scene.sun_dir.w * shadow;
 
     let shininess = mix(220.0, 6.0, roughness * roughness);
     let ndoth = max(dot(N, H), 0.0);
     let spec_strength = mix(0.06, 0.95, metallic) + (1.0 - roughness) * 0.55;
     let spec = pow(ndoth, shininess) * spec_strength * ndotl;
 
-    // 2. Sky / Warm Ground Hemisphere Bounce + Cool Back-Light Fill
+    // 2. Sky / Warm Ground Hemisphere Bounce
     let hemi_t = N.y * 0.5 + 0.5;
-    let ground_bounce = vec3<f32>(0.48, 0.44, 0.39);
+    let ground_bounce = select(vec3<f32>(0.48, 0.44, 0.39), vec3<f32>(0.06, 0.08, 0.12), is_night);
     let sky_fill = scene.sky_zenith.rgb * 0.72;
-    let back_fill = max(dot(N, normalize(vec3<f32>(-L.x, 0.35, -L.z))), 0.0) * vec3<f32>(0.14, 0.19, 0.26);
-    let ambient = mix(ground_bounce, sky_fill, hemi_t) * 0.44 + back_fill;
+    let ambient = mix(ground_bounce, sky_fill, hemi_t) * scene.lighting_mood.y;
 
-    // 3. Ground & Crevice Contact Ambient Occlusion
+    // 3. Warm Architectural Point Lights (2700K interior & facade glow!)
+    var point_accum = vec3<f32>(0.0);
+    for (var i = 0u; i < 4u; i = i + 1u) {
+        let lp = scene.point_lights[i];
+        if (lp.w > 0.01) {
+            let to_l = lp.xyz - in.world_pos;
+            let dist_l = length(to_l);
+            let dir_l = to_l / max(dist_l, 0.001);
+            let atten = lp.w / (1.0 + 0.14 * dist_l + 0.07 * dist_l * dist_l);
+            let ndl_p = max(dot(N, dir_l), 0.18);
+            point_accum += vec3<f32>(1.0, 0.78, 0.46) * (atten * ndl_p);
+        }
+    }
+
+    // 4. Ground & Crevice Contact AO + Fresnel Sky Reflection
     let ground_ao = mix(0.72, 1.0, smoothstep(0.0, 0.48, in.world_pos.y));
-
-    // 4. Physical Fresnel Sky Reflection (gives real architectural glass & water reflections!)
     let fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
     let refl_dir = reflect(-V, N);
     let env_color = mix(scene.sky_horizon.rgb, scene.sky_zenith.rgb, clamp(refl_dir.y, 0.0, 1.0));
     let env_refl = env_color * (fresnel * (1.0 - roughness) * 1.15);
 
-    let diffuse = albedo * (1.0 - metallic * 0.68) * (ndotl * sun_radiance + ambient);
+    let diffuse = albedo * (1.0 - metallic * 0.68) * (ndotl * sun_radiance + ambient + point_accum);
     var lit = (diffuse + spec * sun_radiance + env_refl) * ground_ao;
 
-    // Selection (1.0) & Face Push/Pull Hover (2.0) Highlight
     if (state > 1.5) {
         lit = mix(lit, vec3<f32>(0.08, 0.58, 0.60), 0.28);
     } else if (state > 0.5) {
         lit = mix(lit, vec3<f32>(0.06, 0.38, 0.40), 0.15);
     }
 
-    // Smooth atmospheric horizon fog
     let dist = length(scene.eye_pos.xyz - in.world_pos);
     let fog_t = smoothstep(32.0, 105.0, dist);
     let fogged = mix(lit, scene.sky_horizon.rgb, fog_t * 0.82);

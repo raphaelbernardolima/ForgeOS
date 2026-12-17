@@ -198,6 +198,69 @@ pub fn snap_mm(value_mm: f32, grid_mm: f32) -> f32 {
     (value_mm / grid_mm).round() * grid_mm
 }
 
+/// Returns the 4 bottom-plane corners of an oriented solid in millimeters (for magnetic corner snapping).
+pub fn solid_base_corners_mm(center_mm: Vec3, size_mm: Vec3, yaw_rad: f32) -> [Vec3; 4] {
+    let half_x = size_mm.x * 0.5;
+    let half_z = size_mm.z * 0.5;
+    let base_y = (center_mm.y - size_mm.y * 0.5).max(0.0);
+    let rot = Mat3::from_rotation_y(yaw_rad);
+    let local = [
+        Vec3::new(-half_x, 0.0, -half_z),
+        Vec3::new(half_x, 0.0, -half_z),
+        Vec3::new(half_x, 0.0, half_z),
+        Vec3::new(-half_x, 0.0, half_z),
+    ];
+    [
+        Vec3::new(center_mm.x, base_y, center_mm.z) + rot * local[0],
+        Vec3::new(center_mm.x, base_y, center_mm.z) + rot * local[1],
+        Vec3::new(center_mm.x, base_y, center_mm.z) + rot * local[2],
+        Vec3::new(center_mm.x, base_y, center_mm.z) + rot * local[3],
+    ]
+}
+
+/// SketchUp-style magnetic corner snap + optional orthogonal axis lock (`Shift`).
+/// Returns `(snapped_point_mm, snapped_to_corner)`.
+pub fn snap_point_to_corners_and_axes(
+    raw_mm: Vec3,
+    corners_mm: &[Vec3],
+    anchor_mm: Option<Vec3>,
+    ortho_lock: bool,
+    grid_mm: f32,
+    radius_mm: f32,
+) -> (Vec3, bool) {
+    let mut pt = raw_mm;
+    if ortho_lock {
+        if let Some(a) = anchor_mm {
+            let dx = (pt.x - a.x).abs();
+            let dz = (pt.z - a.z).abs();
+            if dx >= dz {
+                pt.z = a.z;
+            } else {
+                pt.x = a.x;
+            }
+        }
+    }
+
+    // 1. Magnetic corner snap takes priority within radius_mm
+    let mut best_corner: Option<(f32, Vec3)> = None;
+    let max_dist_sq = radius_mm * radius_mm;
+    for &c in corners_mm {
+        let d2 = (c.x - pt.x).powi(2) + (c.z - pt.z).powi(2);
+        if d2 <= max_dist_sq && best_corner.map_or(true, |(bd, _)| d2 < bd) {
+            best_corner = Some((d2, Vec3::new(c.x, pt.y, c.z)));
+        }
+    }
+    if let Some((_, snapped_corner)) = best_corner {
+        return (snapped_corner, true);
+    }
+
+    // 2. Fallback to millimeter grid
+    (
+        Vec3::new(snap_mm(pt.x, grid_mm), pt.y, snap_mm(pt.z, grid_mm)),
+        false,
+    )
+}
+
 /// Smooth CAD orbital camera in meters (right-handed Y-up, wgpu 0..1 depth).
 #[derive(Debug, Clone, Copy)]
 pub struct OrbitalCamera {

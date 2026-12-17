@@ -2,9 +2,9 @@
 //! Features:
 //! - Hardware `Depth32Float` + 4x MSAA
 //! - Real-Time 2048x2048 Directional Sun Shadow Map + 9-Tap PCF Soft Shadows
-//! - Fullscreen Physical Atmospheric Sky Pass
-//! - World-Space Triplanar Procedural PBR Materials + Crisp Architectural Edges
-//! - Tessellation for Oriented Boxes, Smooth Cylinders, Gable Roofs, and Imported `.GLB` Meshes
+//! - Day / Sunset / Night Atmospheric Sky + 4 Warm 2700K Interior Point Lights
+//! - World-Space Triplanar Procedural PBR + Colored `.GLB` Meshes + Crisp CAD Edges
+//! - Off-Screen 1080p GPU Photo Render Export (`render_snapshot_rgba`)
 
 use bytemuck::{Pod, Zeroable};
 use forge_kernel::{CadScene, CadSolid, ShapeKind, SolidId};
@@ -12,6 +12,31 @@ use forge_math::{build_sun_view_proj, FaceAxis, OrbitalCamera, MM_TO_M};
 use glam::{Mat3, Vec3};
 
 pub const SHADOW_MAP_SIZE: u32 = 2048;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightingMood {
+    Day,
+    Sunset,
+    Night,
+}
+
+impl LightingMood {
+    pub fn label(self) -> &'static str {
+        match self {
+            LightingMood::Day => "Dia",
+            LightingMood::Sunset => "Pôr do Sol",
+            LightingMood::Night => "Noite",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            LightingMood::Day => LightingMood::Sunset,
+            LightingMood::Sunset => LightingMood::Night,
+            LightingMood::Night => LightingMood::Day,
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -23,6 +48,8 @@ pub struct SceneUniform {
     pub sun_dir: [f32; 4],
     pub sky_zenith: [f32; 4],
     pub sky_horizon: [f32; 4],
+    pub lighting_mood: [f32; 4],
+    pub point_lights: [[f32; 4]; 4],
 }
 
 #[repr(C)]
@@ -31,7 +58,6 @@ pub struct CadVertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 4],
-    /// `[roughness, metallic, selection_state (0=none, 1=selected, 2=hovered_face), material_shader_id]`
     pub pbr: [f32; 4],
 }
 
@@ -70,7 +96,7 @@ pub struct TessellatedScene {
     pub edges: Vec<CadVertex>,
 }
 
-/// Tessellates every solid in `CadScene` (plus an optional live interactive ghost solid).
+/// Tessellates every solid in `CadScene` (highlighting the full selected group) plus an optional ghost.
 pub fn build_scene_geometry(
     scene: &CadScene,
     eye_m: Vec3,
@@ -80,9 +106,10 @@ pub fn build_scene_geometry(
     let mut opaque = Vec::with_capacity(scene.solids.len() * 36);
     let mut transparent_items: Vec<(f32, Vec<CadVertex>)> = Vec::new();
     let mut edges = Vec::with_capacity(scene.solids.len() * 24);
+    let selected_group = scene.selected_group_ids();
 
     for (id, solid) in &scene.solids {
-        let is_selected = scene.selected == Some(id);
+        let is_selected = selected_group.contains(&id);
         let hovered_for_solid = hovered_face.and_then(|(hid, f)| if hid == id { Some(f) } else { None });
         if solid.color[3] < 0.98 {
             let mut tmp = Vec::with_capacity(36);
@@ -100,7 +127,6 @@ pub fn build_scene_geometry(
         transparent_items.push((0.0, tmp));
     }
 
-    // Back-to-front sort for transparent glass/water/ghost solids
     transparent_items.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
     let mut transparent = Vec::new();
     for (_, mut verts) in transparent_items {
@@ -126,9 +152,9 @@ fn tessellate_solid(
     let rot = Mat3::from_rotation_y(solid.yaw_rad);
     let mat_id = solid.material.shader_id();
     let edge_col = if is_selected {
-        [0.06, 0.45, 0.46, 0.95]
+        [0.06, 0.48, 0.50, 0.95]
     } else {
-        [0.14, 0.18, 0.22, 0.26]
+        [0.14, 0.18, 0.22, 0.24]
     };
 
     match &solid.shape {
@@ -222,7 +248,6 @@ fn tessellate_solid(
                 }
             }
 
-            // 12 crisp architectural box edges slightly expanded to prevent z-acne
             let eh = half + Vec3::splat(0.0015);
             let corners = [
                 center + rot * Vec3::new(-eh.x, -eh.y, -eh.z),
@@ -234,7 +259,7 @@ fn tessellate_solid(
                 center + rot * Vec3::new(eh.x, eh.y, eh.z),
                 center + rot * Vec3::new(-eh.x, eh.y, eh.z),
             ];
-            let pairs = [
+            for (a, b) in [
                 (0, 1),
                 (1, 2),
                 (2, 3),
@@ -247,8 +272,7 @@ fn tessellate_solid(
                 (1, 5),
                 (2, 6),
                 (3, 7),
-            ];
-            for (a, b) in pairs {
+            ] {
                 push_edge(out_edges, corners[a], corners[b], edge_col);
             }
         }
@@ -271,7 +295,6 @@ fn tessellate_solid(
                 let t1 = center + rot * Vec3::new(c1 * half.x, half.y, s1 * half.z);
                 let t0 = center + rot * Vec3::new(c0 * half.x, half.y, s0 * half.z);
 
-                // Side quad with smooth cylindrical normals
                 for (p, n) in [(b0, n0), (b1, n1), (t1, n1), (b0, n0), (t1, n1), (t0, n0)] {
                     out_tris.push(CadVertex {
                         position: p.to_array(),
@@ -281,7 +304,6 @@ fn tessellate_solid(
                     });
                 }
 
-                // Top cap
                 let top_c = center + rot * Vec3::new(0.0, half.y, 0.0);
                 let up_n = (rot * Vec3::Y).to_array();
                 for p in [top_c, t1, t0] {
@@ -293,7 +315,6 @@ fn tessellate_solid(
                     });
                 }
 
-                // Bottom cap
                 let bot_c = center + rot * Vec3::new(0.0, -half.y, 0.0);
                 let dn_n = (rot * Vec3::NEG_Y).to_array();
                 for p in [bot_c, b0, b1] {
@@ -333,16 +354,12 @@ fn tessellate_solid(
                 }
             };
 
-            // Front & Back Gables
             push_tri(blf, brf, rf);
             push_tri(brb, blb, rb);
-            // Left Slope
             push_tri(blb, blf, rf);
             push_tri(blb, rf, rb);
-            // Right Slope
             push_tri(brf, brb, rb);
             push_tri(brf, rb, rf);
-            // Bottom Soffit
             push_tri(blb, brb, brf);
             push_tri(blb, brf, blf);
 
@@ -360,9 +377,20 @@ fn tessellate_solid(
                 push_edge(out_edges, a + Vec3::Y * 0.002, b + Vec3::Y * 0.002, edge_col);
             }
         }
-        ShapeKind::CustomMesh { positions, normals } => {
+        ShapeKind::CustomMesh {
+            positions,
+            normals,
+            colors,
+        } => {
             let state = if is_selected { 1.0 } else { 0.0 };
-            let pbr = [solid.roughness, solid.metallic, state, mat_id];
+            let has_real_colors = colors.len() == positions.len();
+            // Use shader_id = 0.0 when preserving real GLB colors so procedural stone/wood doesn't overwrite them
+            let pbr = [
+                solid.roughness,
+                solid.metallic,
+                state,
+                if has_real_colors { 0.0 } else { mat_id },
+            ];
             let full_size = solid.size_mm * MM_TO_M;
 
             for (i, pos) in positions.iter().enumerate() {
@@ -370,10 +398,15 @@ fn tessellate_solid(
                 let world_p = center + rot * local_p;
                 let raw_n = normals.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
                 let world_n = (rot * Vec3::from_array(raw_n)).normalize_or_zero();
+                let vtx_col = if has_real_colors {
+                    colors[i]
+                } else {
+                    solid.color
+                };
                 out_tris.push(CadVertex {
                     position: world_p.to_array(),
                     normal: world_n.to_array(),
-                    color: solid.color,
+                    color: vtx_col,
                     pbr,
                 });
             }
@@ -397,7 +430,6 @@ fn push_edge(out: &mut Vec<CadVertex>, a: Vec3, b: Vec3, color: [f32; 4]) {
     });
 }
 
-/// GPU Renderer managing Shadow Map (`2048x2048`), Sky Dome, Infinite Grid, PBR Meshes, and CAD Edges.
 pub struct CadGpuRenderer {
     uniform_buffer: wgpu::Buffer,
     uniform_only_bg: wgpu::BindGroup,
@@ -457,7 +489,6 @@ impl CadGpuRenderer {
             ..Default::default()
         });
 
-        // BindGroupLayout 1: Uniform only (used by Shadow Pass & Sky Pass)
         let uniform_only_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ForgeOS Uniform-Only BGL"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -481,7 +512,6 @@ impl CadGpuRenderer {
             }],
         });
 
-        // BindGroupLayout 2: Uniform + Shadow Map + PCF Sampler (used by Grid, PBR & Edges)
         let main_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ForgeOS Main PBR BGL"),
             entries: &[
@@ -666,8 +696,7 @@ impl CadGpuRenderer {
         let mk_mesh_pipeline = |label: &str,
                                 topology: wgpu::PrimitiveTopology,
                                 frag_entry: &str,
-                                depth_write: bool,
-                                cull: Option<wgpu::Face>| {
+                                depth_write: bool| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&main_layout),
@@ -689,7 +718,7 @@ impl CadGpuRenderer {
                 }),
                 primitive: wgpu::PrimitiveState {
                     topology,
-                    cull_mode: cull,
+                    cull_mode: None,
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -710,21 +739,18 @@ impl CadGpuRenderer {
             wgpu::PrimitiveTopology::TriangleList,
             "fs_main",
             true,
-            None,
         );
         let transparent_pipeline = mk_mesh_pipeline(
             "ForgeOS Transparent PBR",
             wgpu::PrimitiveTopology::TriangleList,
             "fs_main",
             false,
-            None,
         );
         let edge_pipeline = mk_mesh_pipeline(
             "ForgeOS Crisp Architectural Edges",
             wgpu::PrimitiveTopology::LineList,
             "fs_edge",
             false,
-            None,
         );
 
         Self {
@@ -755,13 +781,19 @@ impl CadGpuRenderer {
         encoder: &mut wgpu::CommandEncoder,
         camera: &OrbitalCamera,
         aspect: f32,
+        mood: LightingMood,
         sun_elevation_deg: f32,
         sun_azimuth_deg: f32,
         scene_center_m: Vec3,
         scene_radius_m: f32,
         geom: &TessellatedScene,
     ) {
-        let elev = sun_elevation_deg.to_radians();
+        let effective_elev = match mood {
+            LightingMood::Day => sun_elevation_deg,
+            LightingMood::Sunset => 14.0,
+            LightingMood::Night => 38.0,
+        };
+        let elev = effective_elev.to_radians();
         let azim = sun_azimuth_deg.to_radians();
         let sun_dir = Vec3::new(
             elev.cos() * azim.cos(),
@@ -775,11 +807,41 @@ impl CadGpuRenderer {
         let sun_vp = build_sun_view_proj(sun_dir, scene_center_m, scene_radius_m);
         let eye = camera.eye();
 
-        // Warm sunset vs crisp daylight palette based on solar elevation
-        let sunset_t = (1.0 - ((sun_elevation_deg - 10.0) / 24.0)).clamp(0.0, 1.0);
-        let zenith = Vec3::new(0.32, 0.56, 0.86).lerp(Vec3::new(0.24, 0.34, 0.58), sunset_t);
-        let horizon = Vec3::new(0.84, 0.90, 0.96).lerp(Vec3::new(0.96, 0.74, 0.56), sunset_t);
-        let sun_intensity = 2.05 - sunset_t * 0.35;
+        let (zenith, horizon, sun_intensity, mood_code, ambient_scale, lamp_power) = match mood {
+            LightingMood::Day => (
+                Vec3::new(0.30, 0.55, 0.86),
+                Vec3::new(0.84, 0.90, 0.96),
+                2.05_f32,
+                0.0_f32,
+                0.44_f32,
+                0.0_f32,
+            ),
+            LightingMood::Sunset => (
+                Vec3::new(0.24, 0.32, 0.56),
+                Vec3::new(0.97, 0.68, 0.46),
+                1.75_f32,
+                1.0_f32,
+                0.38_f32,
+                1.4_f32,
+            ),
+            LightingMood::Night => (
+                Vec3::new(0.03, 0.05, 0.12),
+                Vec3::new(0.08, 0.12, 0.22),
+                0.36_f32,
+                2.0_f32,
+                0.24_f32,
+                3.6_f32,
+            ),
+        };
+
+        // 4 warm 2700K interior & terrace lights positioned around the active building center
+        let c = scene_center_m;
+        let point_lights = [
+            [c.x - 2.2, 2.5, c.z - 0.5, lamp_power],
+            [c.x + 1.8, 2.5, c.z - 0.5, lamp_power],
+            [c.x + 1.4, 5.4, c.z + 0.4, lamp_power * 0.85],
+            [c.x + 2.0, 1.4, c.z + 2.4, lamp_power * 0.75],
+        ];
 
         let uniform = SceneUniform {
             view_proj: vp.to_cols_array_2d(),
@@ -789,6 +851,8 @@ impl CadGpuRenderer {
             sun_dir: [sun_dir.x, sun_dir.y, sun_dir.z, sun_intensity],
             sky_zenith: [zenith.x, zenith.y, zenith.z, 1.0],
             sky_horizon: [horizon.x, horizon.y, horizon.z, 1.0],
+            lighting_mood: [mood_code, ambient_scale, 0.0, 0.0],
+            point_lights,
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniform));
 
@@ -801,7 +865,6 @@ impl CadGpuRenderer {
         self.edge_vb = upload_vb(device, queue, "ForgeOS Edge VB", &geom.edges);
         self.edge_count = geom.edges.len() as u32;
 
-        // Pass 1 (Offscreen GPU): Render 2048x2048 Directional Sun Shadow Map!
         {
             let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ForgeOS Sun Shadow Pass"),
@@ -829,17 +892,14 @@ impl CadGpuRenderer {
     }
 
     pub fn paint(&self, render_pass: &mut wgpu::RenderPass<'static>) {
-        // 1. Atmospheric Sky Dome
         render_pass.set_pipeline(&self.sky_pipeline);
         render_pass.set_bind_group(0, &self.uniform_only_bg, &[]);
         render_pass.draw(0..3, 0..1);
 
-        // 2. Shadow-Receiving Infinite Architectural Ground & Grid
         render_pass.set_bind_group(0, &self.main_bg, &[]);
         render_pass.set_pipeline(&self.grid_pipeline);
         render_pass.draw(0..6, 0..1);
 
-        // 3. Opaque PBR Solids (with 9-tap PCF shadows & procedural triplanar textures)
         if let Some(vb) = &self.opaque_vb {
             if self.opaque_count > 0 {
                 render_pass.set_pipeline(&self.opaque_pipeline);
@@ -848,7 +908,6 @@ impl CadGpuRenderer {
             }
         }
 
-        // 4. Crisp Architectural Crease Edges & Selection Highlights
         if let Some(vb) = &self.edge_vb {
             if self.edge_count > 0 {
                 render_pass.set_pipeline(&self.edge_pipeline);
@@ -857,7 +916,6 @@ impl CadGpuRenderer {
             }
         }
 
-        // 5. Transparent Glass, Pool Water & Interactive Ghost Previews
         if let Some(vb) = &self.transparent_vb {
             if self.transparent_count > 0 {
                 render_pass.set_pipeline(&self.transparent_pipeline);
@@ -866,6 +924,160 @@ impl CadGpuRenderer {
             }
         }
     }
+}
+
+/// Renders a clean UI-free high-resolution (e.g. 1920x1080) RGBA photo directly on the GPU.
+#[allow(clippy::too_many_arguments)]
+pub fn render_snapshot_rgba(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    width: u32,
+    height: u32,
+    camera: &OrbitalCamera,
+    mood: LightingMood,
+    sun_elevation_deg: f32,
+    sun_azimuth_deg: f32,
+    scene_center_m: Vec3,
+    scene_radius_m: f32,
+    geom: &TessellatedScene,
+) -> Result<Vec<u8>, String> {
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut offscreen_renderer = CadGpuRenderer::new(device, format, 1);
+
+    let color_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ForgeOS Snapshot Color"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let color_view = color_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let depth_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("ForgeOS Snapshot Depth"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Depth32Float,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let depth_view = depth_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("ForgeOS Snapshot Encoder"),
+    });
+
+    offscreen_renderer.prepare(
+        device,
+        queue,
+        &mut encoder,
+        camera,
+        width as f32 / height.max(1) as f32,
+        mood,
+        sun_elevation_deg,
+        sun_azimuth_deg,
+        scene_center_m,
+        scene_radius_m,
+        geom,
+    );
+
+    {
+        let mut rpass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ForgeOS Snapshot Main Pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &color_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                    stencil_ops: None,
+                }),
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            })
+            .forget_lifetime();
+        offscreen_renderer.paint(&mut rpass);
+    }
+
+    let bytes_per_pixel = 4u32;
+    let unpadded_bytes_per_row = width * bytes_per_pixel;
+    let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded_bytes_per_row = unpadded_bytes_per_row.div_ceil(align) * align;
+
+    let readback = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("ForgeOS Snapshot Readback"),
+        size: (padded_bytes_per_row * height) as wgpu::BufferAddress,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+
+    encoder.copy_texture_to_buffer(
+        wgpu::ImageCopyTexture {
+            texture: &color_tex,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        wgpu::ImageCopyBuffer {
+            buffer: &readback,
+            layout: wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_bytes_per_row),
+                rows_per_image: Some(height),
+            },
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+
+    queue.submit(Some(encoder.finish()));
+
+    let slice = readback.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    device.poll(wgpu::Maintain::Wait);
+
+    rx.recv()
+        .map_err(|e| format!("Canal GPU interrompido: {e}"))?
+        .map_err(|e| format!("Falha ao ler buffer GPU: {e:?}"))?;
+
+    let mapped = slice.get_mapped_range();
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height as usize {
+        let start = row * padded_bytes_per_row as usize;
+        let end = start + unpadded_bytes_per_row as usize;
+        pixels.extend_from_slice(&mapped[start..end]);
+    }
+    drop(mapped);
+    readback.unmap();
+    Ok(pixels)
 }
 
 fn upload_vb(

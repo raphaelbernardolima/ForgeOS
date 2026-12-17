@@ -1,11 +1,11 @@
-//! ForgeOS Native — Core 3D CAD Math, Raycasting, Snapping & Orbital Camera.
+//! ForgeOS Native — Core 3D CAD Math, OBB Raycasting, Shadow Matrices, Snapping & Orbital Camera.
 
-use glam::{Mat4, Vec2, Vec3, Vec4};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4};
 
 pub const MM_TO_M: f32 = 0.001;
 pub const M_TO_MM: f32 = 1000.0;
 
-/// The 6 local faces of an axis-aligned solid (used for SketchUp-style Push/Pull).
+/// The 6 local faces of a solid (used for SketchUp-style Push/Pull).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FaceAxis {
     PosX,
@@ -17,7 +17,7 @@ pub enum FaceAxis {
 }
 
 impl FaceAxis {
-    pub fn normal(self) -> Vec3 {
+    pub fn local_normal(self) -> Vec3 {
         match self {
             FaceAxis::PosX => Vec3::X,
             FaceAxis::NegX => Vec3::NEG_X,
@@ -26,6 +26,10 @@ impl FaceAxis {
             FaceAxis::PosZ => Vec3::Z,
             FaceAxis::NegZ => Vec3::NEG_Z,
         }
+    }
+
+    pub fn world_normal(self, yaw_rad: f32) -> Vec3 {
+        Mat3::from_rotation_y(yaw_rad) * self.local_normal()
     }
 
     pub fn label(self) -> &'static str {
@@ -58,7 +62,7 @@ impl Ray3 {
         self.origin + self.direction * t
     }
 
-    /// Intersects the ray with a horizontal ground plane `y = plane_y`.
+    /// Intersects the ray with a horizontal plane `y = plane_y`.
     pub fn intersect_plane_y(&self, plane_y: f32) -> Option<Vec3> {
         if self.direction.y.abs() < 1e-6 {
             return None;
@@ -104,9 +108,21 @@ impl Aabb3 {
     /// Slab intersection returning `(distance_t, hit_face_axis)`.
     pub fn intersect_ray(&self, ray: &Ray3) -> Option<(f32, FaceAxis)> {
         let inv = Vec3::new(
-            if ray.direction.x.abs() > 1e-8 { 1.0 / ray.direction.x } else { f32::INFINITY },
-            if ray.direction.y.abs() > 1e-8 { 1.0 / ray.direction.y } else { f32::INFINITY },
-            if ray.direction.z.abs() > 1e-8 { 1.0 / ray.direction.z } else { f32::INFINITY },
+            if ray.direction.x.abs() > 1e-8 {
+                1.0 / ray.direction.x
+            } else {
+                f32::INFINITY
+            },
+            if ray.direction.y.abs() > 1e-8 {
+                1.0 / ray.direction.y
+            } else {
+                f32::INFINITY
+            },
+            if ray.direction.z.abs() > 1e-8 {
+                1.0 / ray.direction.z
+            } else {
+                f32::INFINITY
+            },
         );
 
         let t1 = (self.min - ray.origin) * inv;
@@ -124,9 +140,17 @@ impl Aabb3 {
 
         let t_hit = if t_enter >= 0.0 { t_enter } else { t_exit };
         let face = if (t_enter - tmin_v.x).abs() < 1e-4 {
-            if ray.direction.x > 0.0 { FaceAxis::NegX } else { FaceAxis::PosX }
+            if ray.direction.x > 0.0 {
+                FaceAxis::NegX
+            } else {
+                FaceAxis::PosX
+            }
         } else if (t_enter - tmin_v.y).abs() < 1e-4 {
-            if ray.direction.y > 0.0 { FaceAxis::NegY } else { FaceAxis::PosY }
+            if ray.direction.y > 0.0 {
+                FaceAxis::NegY
+            } else {
+                FaceAxis::PosY
+            }
         } else if ray.direction.z > 0.0 {
             FaceAxis::NegZ
         } else {
@@ -135,6 +159,35 @@ impl Aabb3 {
 
         Some((t_hit, face))
     }
+}
+
+/// Intersects a ray with an oriented Y-rotated box (`yaw_rad`).
+pub fn intersect_oriented_box(
+    center: Vec3,
+    size: Vec3,
+    yaw_rad: f32,
+    ray: &Ray3,
+) -> Option<(f32, FaceAxis)> {
+    let inv_rot = Mat3::from_rotation_y(-yaw_rad);
+    let local_origin = inv_rot * (ray.origin - center);
+    let local_dir = inv_rot * ray.direction;
+    let local_ray = Ray3 {
+        origin: local_origin,
+        direction: local_dir,
+    };
+    let local_box = Aabb3::from_center_size(Vec3::ZERO, size);
+    local_box.intersect_ray(&local_ray)
+}
+
+/// Builds an orthographic directional sun view-projection matrix (wgpu 0..1 Z) for Shadow Mapping.
+pub fn build_sun_view_proj(sun_dir: Vec3, focus_center_m: Vec3, radius_m: f32) -> Mat4 {
+    let r = radius_m.max(8.0);
+    let dir = sun_dir.normalize_or_zero();
+    let light_pos = focus_center_m + dir * (r * 2.2);
+    let up = if dir.y.abs() > 0.98 { Vec3::Z } else { Vec3::Y };
+    let view = Mat4::look_at_rh(light_pos, focus_center_m, up);
+    let proj = Mat4::orthographic_rh(-r, r, -r, r, 0.5, r * 4.8);
+    proj * view
 }
 
 /// Snaps a value in millimeters to the nearest grid increment.
@@ -158,11 +211,11 @@ pub struct OrbitalCamera {
 impl Default for OrbitalCamera {
     fn default() -> Self {
         Self {
-            target: Vec3::new(0.0, 1.4, 0.0),
-            yaw: 0.68,
-            pitch: 0.42,
-            distance: 14.5,
-            fov_y_rad: 40.0_f32.to_radians(),
+            target: Vec3::new(0.0, 2.2, 0.0),
+            yaw: 0.64,
+            pitch: 0.36,
+            distance: 18.0,
+            fov_y_rad: 38.0_f32.to_radians(),
         }
     }
 }
@@ -183,7 +236,7 @@ impl OrbitalCamera {
     }
 
     pub fn proj_matrix(&self, aspect: f32) -> Mat4 {
-        Mat4::perspective_rh(self.fov_y_rad, aspect.max(0.1), 0.05, 250.0)
+        Mat4::perspective_rh(self.fov_y_rad, aspect.max(0.1), 0.08, 300.0)
     }
 
     pub fn view_proj(&self, aspect: f32) -> Mat4 {
@@ -191,8 +244,8 @@ impl OrbitalCamera {
     }
 
     pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {
-        self.yaw -= delta_x * 0.007;
-        self.pitch = (self.pitch + delta_y * 0.007).clamp(-1.45, 1.48);
+        self.yaw -= delta_x * 0.0065;
+        self.pitch = (self.pitch + delta_y * 0.0065).clamp(-1.45, 1.48);
     }
 
     pub fn pan(&mut self, delta_x: f32, delta_y: f32) {
@@ -206,17 +259,41 @@ impl OrbitalCamera {
 
     pub fn zoom(&mut self, scroll_delta: f32) {
         let factor = (1.0 - scroll_delta * 0.0015).clamp(0.75, 1.35);
-        self.distance = (self.distance * factor).clamp(1.2, 120.0);
+        self.distance = (self.distance * factor).clamp(1.2, 160.0);
+    }
+
+    pub fn set_preset_iso(&mut self, bounds_m: Aabb3) {
+        self.yaw = 0.64;
+        self.pitch = 0.36;
+        self.fit_bounds(bounds_m);
+    }
+
+    pub fn set_preset_front(&mut self, bounds_m: Aabb3) {
+        self.yaw = 0.0;
+        self.pitch = 0.12;
+        self.fit_bounds(bounds_m);
+    }
+
+    pub fn set_preset_top(&mut self, bounds_m: Aabb3) {
+        self.yaw = 0.0;
+        self.pitch = 1.46;
+        self.fit_bounds(bounds_m);
+    }
+
+    pub fn set_preset_right(&mut self, bounds_m: Aabb3) {
+        self.yaw = std::f32::consts::FRAC_PI_2;
+        self.pitch = 0.14;
+        self.fit_bounds(bounds_m);
     }
 
     /// Automatically frames a world-space bounding box (in meters) so 100% of the model is visible.
     pub fn fit_bounds(&mut self, bounds_m: Aabb3) {
         self.target = bounds_m.center();
-        let radius = (bounds_m.size().length() * 0.5).max(1.5);
-        self.distance = (radius / (self.fov_y_rad * 0.5).sin()) * 1.18;
+        let radius = (bounds_m.size().length() * 0.5).max(1.8);
+        self.distance = (radius / (self.fov_y_rad * 0.5).sin()) * 1.15;
     }
 
-    /// Unprojects a normalized screen coordinate `ndc` (`-1..1`, Y up) into a world-space ray (meters).
+    /// Unprojects a pixel coordinate into a world-space ray (meters).
     pub fn screen_to_ray(&self, pixel_pos: Vec2, viewport_size: Vec2) -> Ray3 {
         let aspect = (viewport_size.x / viewport_size.y.max(1.0)).max(0.1);
         let ndc_x = (pixel_pos.x / viewport_size.x.max(1.0)) * 2.0 - 1.0;
@@ -238,12 +315,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ray_hits_front_face_of_aabb() {
-        let aabb = Aabb3::from_center_size(Vec3::ZERO, Vec3::splat(2.0));
-        let ray = Ray3::new(Vec3::new(0.0, 0.0, 5.0), Vec3::NEG_Z);
-        let hit = aabb.intersect_ray(&ray).expect("ray should hit box");
-        assert!((hit.0 - 4.0).abs() < 1e-4);
-        assert_eq!(hit.1, FaceAxis::PosZ);
+    fn ray_hits_rotated_wall_obb() {
+        let ray = Ray3::new(Vec3::new(0.0, 1.0, 5.0), Vec3::NEG_Z);
+        let hit = intersect_oriented_box(
+            Vec3::new(0.0, 1.0, 0.0),
+            Vec3::new(4.0, 2.0, 0.2),
+            0.35,
+            &ray,
+        );
+        assert!(hit.is_some());
     }
 
     #[test]

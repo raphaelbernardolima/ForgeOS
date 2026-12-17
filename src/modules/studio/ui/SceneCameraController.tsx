@@ -4,15 +4,33 @@ import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useStudioStore, type CameraPreset } from '@/core/store/useStudioStore';
 
-const CAMERA_PRESETS: Record<
-  CameraPreset,
-  { pos: [number, number, number]; target: [number, number, number] }
-> = {
-  iso: { pos: [5.5, 3.6, 6.8], target: [0, 1.3, 0] },
-  front: { pos: [0, 1.5, 7.2], target: [0, 1.3, 0] },
-  top: { pos: [0, 8.8, 0.01], target: [0, 0, 0] },
-  right: { pos: [7.2, 1.5, 0], target: [0, 1.3, 0] },
-};
+function computeAdaptivePresetPose(
+  preset: CameraPreset,
+  widthMm: number,
+  heightMm: number,
+  depthMm: number,
+): { pos: [number, number, number]; target: [number, number, number] } {
+  const w = Math.max(2.5, widthMm * 0.001);
+  const h = Math.max(1.8, heightMm * 0.001);
+  const d = Math.max(1.0, depthMm * 0.001);
+  const span = Math.max(w, h, d);
+  const targetY = Math.min(3.2, h * 0.44);
+
+  switch (preset) {
+    case 'front':
+      return { pos: [0, targetY + 0.3, span * 1.45 + d * 0.5], target: [0, targetY, 0] };
+    case 'top':
+      return { pos: [0, span * 1.85 + h, 0.01], target: [0, 0, 0] };
+    case 'right':
+      return { pos: [span * 1.45 + w * 0.5, targetY + 0.3, 0], target: [0, targetY, 0] };
+    case 'iso':
+    default:
+      return {
+        pos: [span * 0.98, h * 0.85 + 1.4, span * 1.22],
+        target: [0, targetY, 0],
+      };
+  }
+}
 
 interface SceneCameraControllerProps {
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
@@ -32,6 +50,7 @@ export const SceneCameraController: React.FC<SceneCameraControllerProps> = ({
   const goalTarget = useRef<THREE.Vector3 | null>(null);
 
   const {
+    config,
     cameraPreset,
     cameraRevision,
     pendingCameraTarget,
@@ -39,13 +58,30 @@ export const SceneCameraController: React.FC<SceneCameraControllerProps> = ({
     clearPendingCamera,
   } = useStudioStore();
 
+  // Automatically frame 100% of the active template on boot & template switch (never clips roofs!)
+  useEffect(() => {
+    const cfg = computeAdaptivePresetPose(
+      'iso',
+      config.widthMm,
+      config.heightMm,
+      config.depthMm,
+    );
+    goalPos.current = new THREE.Vector3(...cfg.pos);
+    goalTarget.current = new THREE.Vector3(...cfg.target);
+  }, [config.template]);
+
   // Trigger smooth flight on Camera Preset click
   useEffect(() => {
     if (cameraRevision === 0) return;
-    const cfg = CAMERA_PRESETS[cameraPreset];
+    const cfg = computeAdaptivePresetPose(
+      cameraPreset,
+      config.widthMm,
+      config.heightMm,
+      config.depthMm,
+    );
     goalPos.current = new THREE.Vector3(...cfg.pos);
     goalTarget.current = new THREE.Vector3(...cfg.target);
-  }, [cameraPreset, cameraRevision]);
+  }, [cameraPreset, cameraRevision, config.widthMm, config.heightMm, config.depthMm]);
 
   // Trigger smooth flight on Saved Scene click
   useEffect(() => {

@@ -13,6 +13,7 @@ forge_math = { path = "../forge_math" }
 forge_kernel = { path = "../forge_kernel" }
 forge_render = { path = "../forge_render" }
 glam.workspace = true
+rfd.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui-wgpu.workspace = true

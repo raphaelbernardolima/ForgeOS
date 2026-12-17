@@ -1,0 +1,54 @@
+name: ForgeOS Native (Rust + wgpu)
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-rust.yml'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'native/**'
+      - '.github/workflows/native-rust.yml'
+
+jobs:
+  rust-test-and-build:
+    name: Rust Tests & Windows .exe Build
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+
+      - name: Run Rust unit tests (forge_math, forge_kernel, forge_render)
+        run: cargo test --workspace
+
+      - name: Build ForgeOS Studio Windows Release (.exe)
+        run: cargo build --release --bin forgeos-studio
+
+      - name: Generate SHA-256 Checksum for Release Binary
+        shell: pwsh
+        run: |
+          $exe = "target\release\forgeos-studio.exe"
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          "$hash  forgeos-studio.exe" | Out-File -Encoding utf8 "target\release\forgeos-studio.exe.sha256"
+          Get-Content "target\release\forgeos-studio.exe.sha256"
+
+      - name: Upload Windows .exe + SHA-256 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: forgeos-studio-windows-x64
+          path: |
+            native/target/release/forgeos-studio.exe
+            native/target/release/forgeos-studio.exe.sha256

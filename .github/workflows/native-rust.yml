@@ -46,7 +46,7 @@ jobs:
           Get-Content "target\release\forgeos-studio.exe.sha256"
 
       - name: Upload Windows .exe + SHA-256 Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: forgeos-studio-windows-x64
           path: |
